@@ -1,13 +1,14 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { http, setAccessToken } from '@/api/http'
-import type { ApiEnvelope, CurrentUser, LoginRequest, LoginResponse } from '@/api/types'
+import type { ApiEnvelope, AuthResponse, CurrentUser, LoginRequest } from '@/api/types'
 
 export const useAuthStore = defineStore('auth', () => {
   const accessToken = ref<string | null>(null)
   const currentUser = ref<CurrentUser | null>(null)
   const loading = ref(false)
   const error = ref<string | null>(null)
+  const initialized = ref(false)
 
   const isAuthenticated = computed(() => accessToken.value !== null)
 
@@ -27,7 +28,7 @@ export const useAuthStore = defineStore('auth', () => {
     loading.value = true
     error.value = null
     try {
-      const response = await http.post<ApiEnvelope<LoginResponse>>('/auth/login', payload)
+      const response = await http.post<ApiEnvelope<AuthResponse>>('/auth/login', payload)
       applySession(response.data.data.accessToken, response.data.data.user)
     } catch (cause) {
       error.value = '登录失败，请检查邮箱与密码'
@@ -45,15 +46,36 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  /**
+   * 页面刷新后 Access Token 已丢失（只存内存），用 HttpOnly Refresh Cookie 换取新令牌。
+   * 先取 CSRF Token，否则 refresh/logout 会被 403 拒绝。
+   */
+  async function bootstrap(): Promise<void> {
+    if (initialized.value) {
+      return
+    }
+    try {
+      await http.get('/auth/csrf')
+      const response = await http.post<ApiEnvelope<AuthResponse>>('/auth/refresh', {})
+      applySession(response.data.data.accessToken, response.data.data.user)
+    } catch {
+      clear()
+    } finally {
+      initialized.value = true
+    }
+  }
+
   return {
     accessToken,
     currentUser,
     loading,
     error,
+    initialized,
     isAuthenticated,
     applySession,
     clear,
     login,
     logout,
+    bootstrap,
   }
 })

@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.teamflow.auth.mapper.RefreshSessionMapper">
+
+    <resultMap id="sessionMap" type="com.teamflow.auth.entity.RefreshSessionEntity">
+        <id property="id" column="id"/>
+        <result property="userId" column="user_id"/>
+        <result property="tokenHash" column="token_hash"/>
+        <result property="tokenFamily" column="token_family"/>
+        <result property="expiresAt" column="expires_at"/>
+        <result property="revokedAt" column="revoked_at"/>
+        <result property="lastUsedAt" column="last_used_at"/>
+        <result property="userAgent" column="user_agent"/>
+        <result property="ipAddress" column="ip_address"/>
+        <result property="createdAt" column="created_at"/>
+    </resultMap>
+
+    <sql id="columns">
+        id, user_id, token_hash, token_family, expires_at, revoked_at, last_used_at,
+        user_agent, ip_address::text AS ip_address, created_at
+    </sql>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO refresh_sessions (user_id, token_hash, token_family, expires_at, user_agent, ip_address)
+        VALUES (#{userId}, #{tokenHash}, #{tokenFamily}, #{expiresAt}, #{userAgent},
+                <choose>
+                    <when test="ipAddress != null">CAST(#{ipAddress} AS inet)</when>
+                    <otherwise>NULL</otherwise>
+                </choose>)
+    </insert>
+
+    <select id="findByTokenHash" resultMap="sessionMap">
+        SELECT <include refid="columns"/> FROM refresh_sessions WHERE token_hash = #{tokenHash}
+    </select>
+
+    <update id="consume">
+        UPDATE refresh_sessions
+        SET revoked_at = now(), last_used_at = now()
+        WHERE id = #{id} AND revoked_at IS NULL
+    </update>
+
+    <update id="revokeFamily">
+        UPDATE refresh_sessions
+        SET revoked_at = now()
+        WHERE token_family = #{tokenFamily} AND revoked_at IS NULL
+    </update>
+
+    <update id="revokeByIdAndUser">
+        UPDATE refresh_sessions
+        SET revoked_at = now()
+        WHERE id = #{id} AND user_id = #{userId} AND revoked_at IS NULL
+    </update>
+
+    <select id="findActiveByUser" resultMap="sessionMap">
+        SELECT <include refid="columns"/>
+        FROM refresh_sessions
+        WHERE user_id = #{userId} AND revoked_at IS NULL AND expires_at > #{now}
+        ORDER BY created_at DESC
+    </select>
+</mapper>

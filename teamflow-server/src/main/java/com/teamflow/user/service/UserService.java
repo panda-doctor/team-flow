@@ -1,0 +1,56 @@
+package com.teamflow.user.service;
+
+import com.teamflow.auth.mapper.RefreshSessionMapper;
+import com.teamflow.common.error.BusinessException;
+import com.teamflow.common.error.ErrorCode;
+import com.teamflow.user.dto.SessionDto;
+import com.teamflow.user.dto.UpdateProfileRequest;
+import com.teamflow.user.dto.UserProfileDto;
+import com.teamflow.user.entity.UserEntity;
+import com.teamflow.user.mapper.UserMapper;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.util.List;
+
+@Service
+public class UserService {
+
+    private final UserMapper userMapper;
+    private final RefreshSessionMapper refreshSessionMapper;
+
+    public UserService(UserMapper userMapper, RefreshSessionMapper refreshSessionMapper) {
+        this.userMapper = userMapper;
+        this.refreshSessionMapper = refreshSessionMapper;
+    }
+
+    public UserProfileDto profile(Long userId) {
+        return UserProfileDto.from(requireUser(userId));
+    }
+
+    @Transactional
+    public UserProfileDto updateProfile(Long userId, UpdateProfileRequest request) {
+        requireUser(userId);
+        userMapper.updateDisplayName(userId, request.displayName().trim(), Instant.now());
+        return profile(userId);
+    }
+
+    public List<SessionDto> activeSessions(Long userId) {
+        return refreshSessionMapper.findActiveByUser(userId, Instant.now()).stream()
+                .map(SessionDto::from)
+                .toList();
+    }
+
+    @Transactional
+    public void revokeSession(Long userId, Long sessionId) {
+        if (refreshSessionMapper.revokeByIdAndUser(sessionId, userId) == 0) {
+            throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "会话不存在");
+        }
+    }
+
+    private UserEntity requireUser(Long userId) {
+        return userMapper.findById(userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "用户不存在"));
+    }
+}

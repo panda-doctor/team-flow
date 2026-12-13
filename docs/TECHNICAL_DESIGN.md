@@ -40,6 +40,7 @@ TeamFlow 面向中小型团队及企业组织，提供工作区管理、项目�
 | 后端框架 | Spring Boot | 4.1.3 |
 | Spring Framework | Spring Framework | 7.0.11（BOM 管理） |
 | 安全 | Spring Security | 7.1.3（BOM 管理） |
+| 认证令牌 | Spring Security OAuth2 Resource Server（JWT / HS256） | 由 BOM 管理 |
 | 持久层 | mybatis-spring-boot-starter | 4.1.0（显式；MyBatis Core 3.5.19、mybatis-spring 4.1.0） |
 | 数据库 | PostgreSQL | 17；JDBC 驱动 42.7.14（BOM 管理） |
 | 缓存 | Redis | 7 |
@@ -409,6 +410,9 @@ MVP 统一采用软删除：业务资源删除只设置 `deleted_at`，不物理
 - 使用令牌族标识检测旧 Refresh Token 重放；发生重放时按策略撤销对应令牌族。
 - `refresh_sessions` 持久化会话及令牌哈希，支持设备列表、单设备撤销和登出。
 - Cookie 写接口必须配置适当 SameSite 与 CSRF 防护策略。
+- Access Token 为 HS256 签名的 JWT，载荷只包含 `sub`（用户 ID）、`iss`、`iat`、`exp` 与展示用字段，密钥由 `JWT_SECRET` 注入且不少于 32 字节。
+- CSRF 只保护依赖 Cookie 的 `POST /api/auth/refresh` 与 `POST /api/auth/logout`；Bearer Token 请求不会被浏览器自动携带，不参与 CSRF。
+- 客户端通过 `GET /api/auth/csrf` 获取 CSRF Token（同时写入非 HttpOnly 的 `XSRF-TOKEN` Cookie），写请求需回传 `X-XSRF-TOKEN` 头。
 
 ### 6.2 固定角色模型
 
@@ -567,7 +571,7 @@ PostgreSQL `simple` 配置不等于完整中文分词方案，不能未经验证
 ```text
 rbac:ws:{workspaceId}:user:{userId}
 cache:project:{workspaceId}:{projectId}
-rate:auth:ip:{ip}
+rate:auth:{scope}:ip:{ip}    # scope = register / login / refresh
 rate:user:{userId}
 presence:ws:{workspaceId}   # 仅未来多实例扩展时使用
 ```

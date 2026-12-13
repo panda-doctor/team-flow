@@ -9,6 +9,10 @@ spring:
 app:
   trace:
     trust-inbound-header: true
+  jwt:
+    secret: ${JWT_SECRET}
+  cookie:
+    secure: true
 
 management:
   endpoint:

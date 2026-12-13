@@ -108,6 +108,7 @@
 
 | 方法 | 路径 | 说明 | 权限 |
 |---|---|---|---|
+| GET | `/api/auth/csrf` | 获取 CSRF Token（写入 XSRF-TOKEN Cookie） | 公开 |
 | POST | `/api/auth/register` | 注册 | 公开，需限流 |
 | POST | `/api/auth/login` | 登录 | 公开，需限流 |
 | POST | `/api/auth/refresh` | 刷新令牌 | Refresh Cookie + CSRF 策略 |
@@ -159,6 +160,12 @@
 `POST /api/auth/logout`
 
 撤销当前会话，清理 Refresh Cookie。接口应支持幂等调用。
+
+### 2.5 CSRF 约定
+
+- `POST /api/auth/refresh` 与 `POST /api/auth/logout` 依赖 Cookie，必须携带 `X-XSRF-TOKEN` 头，缺失或与 Cookie 不一致返回 403。
+- 令牌通过 `GET /api/auth/csrf` 获取；响应同时设置非 HttpOnly 的 `XSRF-TOKEN` Cookie，浏览器端可直接从 Cookie 读取后回传同名头。
+- 注册、登录使用 JSON 请求体且不依赖 Cookie，不校验 CSRF。
 
 ## 3. 工作区与成员接口
 

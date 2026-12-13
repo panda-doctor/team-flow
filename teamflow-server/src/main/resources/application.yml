@@ -32,6 +32,7 @@ spring:
 mybatis:
   mapper-locations: classpath:mapper/*.xml
   type-aliases-package: com.teamflow
+  type-handlers-package: com.teamflow.common.mybatis
   configuration:
     map-underscore-to-camel-case: true
 
@@ -56,6 +57,17 @@ app:
   trace:
     # 只有部署在受信反向代理之后才应开启；开启后沿用代理注入的 X-Request-Id。
     trust-inbound-header: ${TRACE_TRUST_INBOUND:false}
+  jwt:
+    issuer: teamflow
+    # 至少 32 字节；生产环境必须通过 JWT_SECRET 注入
+    secret: ${JWT_SECRET:dev-only-teamflow-jwt-secret-change-me-32bytes}
+    access-ttl: ${JWT_ACCESS_TTL:15m}
+    refresh-ttl: ${JWT_REFRESH_TTL:7d}
+  cookie:
+    refresh-name: tf_refresh
+    secure: ${COOKIE_SECURE:false}
+    same-site: ${COOKIE_SAME_SITE:Lax}
+    refresh-path: /api/auth
 
 logging:
   pattern:

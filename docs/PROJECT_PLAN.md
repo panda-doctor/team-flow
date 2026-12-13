@@ -83,6 +83,7 @@ TeamFlow 面向中小型团队和企业组织，提供工作区管理、项目�
 | 类别 | 组件 | 用途 | 版本约束 |
 |---|---|---|---|
 | 后端配套 | Spring Boot Actuator、Micrometer | 健康检查与指标采集 | 由 BOM 管理 |
+| 后端配套 | spring-boot-starter-oauth2-resource-server | JWT 资源服务器（HS256 校验） | 由 BOM 管理 |
 | 后端配套 | springdoc-openapi-starter-webmvc-ui | OpenAPI 文档与调试 | 3.3.0（显式指定） |
 | 后端配套 | Micrometer Tracing / OpenTelemetry | 分布式链路追踪 | 非 MVP 必需，引入时登记 |
 | 前端配套 | Vue Router | 路由与路由守卫 | 以 `package-lock.json` 锁定 |
