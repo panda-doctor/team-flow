@@ -106,7 +106,7 @@ class AuthWorkspaceIntegrationTest {
         HttpResult created = send(alice.client(), "POST", "/api/workspaces",
                 "{\"name\":\"IT Workspace\",\"description\":\"integration\"}", alice.token(), null);
         assertEquals(201, created.status());
-        long workspaceId = Long.parseLong(json(created.body(), "$.data.id"));
+        long workspaceId = jsonLong(created.body(), "$.data.id");
         assertEquals("OWNER", json(created.body(), "$.data.role"));
 
         // 非成员不可见：统一 404
@@ -204,6 +204,12 @@ class AuthWorkspaceIntegrationTest {
 
     private static String json(String body, String path) {
         return JsonPath.read(body, path);
+    }
+
+    /** JSON 数字在 JsonPath 中解析为 Integer/Long，统一按 Number 取值。 */
+    private static long jsonLong(String body, String path) {
+        Number value = JsonPath.read(body, path);
+        return value.longValue();
     }
 
     private static String uniqueEmail(String prefix) {
