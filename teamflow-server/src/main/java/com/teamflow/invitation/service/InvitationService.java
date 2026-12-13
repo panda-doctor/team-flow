@@ -16,6 +16,7 @@ import com.teamflow.user.mapper.UserMapper;
 import com.teamflow.workspace.dto.WorkspaceDto;
 import com.teamflow.workspace.entity.WorkspaceEntity;
 import com.teamflow.workspace.security.WorkspaceAccess;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -71,7 +72,12 @@ public class InvitationService {
         invitation.setTokenHash(Tokens.sha256Hex(rawToken));
         invitation.setExpiresAt(Instant.now().plus(TTL));
         invitation.setCreatedBy(actorId);
-        invitationMapper.insert(invitation);
+        try {
+            invitationMapper.insert(invitation);
+        } catch (DuplicateKeyException ex) {
+            // 并发创建同一邮箱邀请时由 uk_invitation_pending 兜底，映射为 409 而不是 500
+            throw new BusinessException(ErrorCode.BUSINESS_CONFLICT, "该邮箱已有待处理邀请");
+        }
 
         return new InvitationCreatedDto(invitation.getId(), email, invitation.getRole(),
                 invitation.getExpiresAt(), rawToken);

@@ -16,6 +16,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -26,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -113,8 +115,9 @@ class WorkspaceServiceTest {
         WorkspaceDto dto = service.transferOwnership(10L, 1L, new TransferOwnershipRequest(2L));
 
         verify(workspaceMapper).updateOwner(10L, 2L);
-        verify(memberMapper).updateRole(10L, 2L, WorkspaceRole.OWNER.name());
-        verify(memberMapper).updateRole(10L, 1L, WorkspaceRole.ADMIN.name());
+        InOrder order = inOrder(memberMapper);
+        order.verify(memberMapper).updateRole(10L, 1L, WorkspaceRole.ADMIN.name());
+        order.verify(memberMapper).updateRole(10L, 2L, WorkspaceRole.OWNER.name());
         assertEquals(WorkspaceRole.ADMIN.name(), dto.role());
     }
 

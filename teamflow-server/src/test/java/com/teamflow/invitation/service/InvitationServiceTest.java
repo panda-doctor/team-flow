@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DuplicateKeyException;
 
 import java.time.Instant;
 import java.util.List;
@@ -78,6 +79,19 @@ class InvitationServiceTest {
         when(access.requireAtLeast(1L, 100L, WorkspaceRole.ADMIN)).thenReturn(member(100L, WorkspaceRole.ADMIN));
         when(memberMapper.findActiveByWorkspace(1L)).thenReturn(List.of());
         when(invitationMapper.countPending(1L, "bob@example.com")).thenReturn(1);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.create(1L, 100L, new CreateInvitationRequest("bob@example.com", WorkspaceRole.MEMBER)));
+
+        assertEquals(ErrorCode.BUSINESS_CONFLICT, ex.errorCode());
+    }
+
+    @Test
+    void mapsConcurrentDuplicateInsertTo409() {
+        when(access.requireAtLeast(1L, 100L, WorkspaceRole.ADMIN)).thenReturn(member(100L, WorkspaceRole.ADMIN));
+        when(memberMapper.findActiveByWorkspace(1L)).thenReturn(List.of());
+        when(invitationMapper.countPending(1L, "bob@example.com")).thenReturn(0);
+        when(invitationMapper.insert(any())).thenThrow(new DuplicateKeyException("uk_invitation_pending"));
 
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> service.create(1L, 100L, new CreateInvitationRequest("bob@example.com", WorkspaceRole.MEMBER)));

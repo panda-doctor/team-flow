@@ -94,8 +94,9 @@ public class WorkspaceService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "目标用户不是工作区成员"));
 
         workspaceMapper.updateOwner(workspaceId, targetUserId);
-        memberMapper.updateRole(workspaceId, targetUserId, WorkspaceRole.OWNER.name());
+        // 先降原 OWNER 再升级目标成员：uk_workspace_single_owner 要求任一时刻至多一个有效 OWNER
         memberMapper.updateRole(workspaceId, userId, WorkspaceRole.ADMIN.name());
+        memberMapper.updateRole(workspaceId, targetUserId, WorkspaceRole.OWNER.name());
         return WorkspaceDto.of(access.requireWorkspace(workspaceId), WorkspaceRole.ADMIN.name());
     }
 }
