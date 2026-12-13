@@ -80,17 +80,17 @@ TeamFlow 面向中小型团队和企业组织，提供工作区管理、项目�
 
 以下组件与核心框架同属基线，必须登记，不得散落在详细文档中而不在总纲出现：
 
-| 类别 | 组件 | 用途 | 版本约束 |
-|---|---|---|---|
-| 后端配套 | Spring Boot Actuator、Micrometer | 健康检查与指标采集 | 由 BOM 管理 |
-| 后端配套 | spring-boot-starter-oauth2-resource-server | JWT 资源服务器（HS256 校验） | 由 BOM 管理 |
-| 后端配套 | springdoc-openapi-starter-webmvc-ui | OpenAPI 文档与调试 | 3.3.0（显式指定） |
-| 后端配套 | Micrometer Tracing / OpenTelemetry | 分布式链路追踪 | 非 MVP 必需，引入时登记 |
-| 前端配套 | Vue Router | 路由与路由守卫 | 以 `package-lock.json` 锁定 |
-| 前端配套 | Axios | HTTP 客户端与 401 刷新 | 以 `package-lock.json` 锁定 |
-| 开发工具 | ESLint | 前端静态检查 | 以 `package-lock.json` 锁定 |
-| 测试工具 | k6 | 性能测试 | 固定版本 |
-| 测试工具 | ArchUnit | 分层依赖与模块边界检查（可选） | 随后端依赖锁定 |
+| 类别 | 组件 | 用途 | 必要性 | 版本约束 |
+|---|---|---|---|---|
+| 后端配套 | Spring Boot Actuator、Micrometer | 健康检查与指标采集 | 必需 | 由 BOM 管理 |
+| 后端配套 | spring-boot-starter-oauth2-resource-server | JWT 资源服务器（HS256 校验） | 必需 | 由 BOM 管理 |
+| 后端配套 | springdoc-openapi-starter-webmvc-ui | OpenAPI 文档与调试 | 必需 | 3.3.0（显式指定） |
+| 后端配套 | Micrometer Tracing / OpenTelemetry | 分布式链路追踪 | 可选（后续增强） | 引入时登记 |
+| 前端配套 | Vue Router | 路由与路由守卫 | 必需 | 以 `package-lock.json` 锁定 |
+| 前端配套 | Axios | HTTP 客户端与 401 刷新 | 必需 | 以 `package-lock.json` 锁定 |
+| 开发工具 | ESLint | 前端静态检查 | 必需（CI 门禁） | 以 `package-lock.json` 锁定 |
+| 测试工具 | k6 | 性能测试 | 可选（第五周按需） | 固定版本 |
+| 测试工具 | ArchUnit | 分层依赖与模块边界检查 | 可选 | 随后端依赖锁定 |
 
 版本要求：Spring 生态依赖统一由 Spring Boot BOM 管理；MyBatis Starter、Springdoc 等需显式指定版本的组件必须在工程初始化时验证与 Boot 4.1.3 的兼容性。具体版本以构建通过、集成测试通过的锁定依赖为准，调整须同步更新本文档与 `TECHNICAL_DESIGN.md`。
 

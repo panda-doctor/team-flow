@@ -132,9 +132,30 @@
 **周期：2026-12-14 至 2026-12-20**  
 **阶段目标：后端与前端工程可运行；认证闭环建立；工作区与角色权限有第一版可测试实现。**
 
+**阶段状态：** ✅ 已完成（2026-12-13，较计划提前；计划周期 2026-12-14 起）
+
+| Day | 任务 | 状态 |
+|---|---|---|
+| 01 | 技术决策与文档基线 | ✅ 已完成 |
+| 02 | 仓库与工程骨架 | ✅ 已完成 |
+| 03 | 数据库基础与第一批 Flyway 迁移 | ✅ 已完成 |
+| 04 | 后端公共基础设施 | ✅ 已完成 |
+| 05 | 用户注册、登录与 JWT | ✅ 已完成 |
+| 06 | Refresh Token、会话管理与登出 | ✅ 已完成 |
+| 07 | 工作区基础能力与第一周验收 | ✅ 已完成 |
+
+**阶段验收证据（2026-12-13）：**
+
+- 后端 `./mvnw verify`：67 个测试通过，其中 2 个 Testcontainers 集成测试在 CI 真实执行（0 skipped）。
+- 前端 `npm run lint`、`npm run typecheck`、`npm run test:unit`（5 个用例）、`npm run build` 全部通过。
+- 本地真实环境端到端：认证 21 项、工作区与 RBAC 28 项，全部通过。
+- CI：GitHub Actions 后端与前端 Job 均通过。
+
 ### Day 01｜12 月 14 日：技术决策与文档基线
 
 **模块：架构决策、依赖基线、领域规则**
+
+**完成状态：** ✅ 已完成（2026-12-13）｜证据：五份文档冲突修订、`docs/ADR.md`（14 条决策）、`docs/DEVELOPMENT_PROGRESS.md`、依赖清单补充“必要性”列；提交 `8a4128c`、`c867506`
 
 - 修订五份文档中的已确认冲突：Security 版本、MyBatis 描述、Testcontainers 坐标、HTTP 409、Dockerfile 路径和文档相对链接。
 - 完成项目状态、任务优先级、删除语义、OWNER 转让、通知幂等、租户 403/404、TraceId 和看板排序策略的 ADR。
@@ -148,6 +169,8 @@
 ### Day 02｜12 月 15 日：仓库与工程骨架
 
 **模块：后端初始化、前端初始化、工程规范**
+
+**完成状态：** ✅ 已完成（2026-12-13）｜证据：`teamflow-server` 可构建、`teamflow-web` 可生产构建、`.editorconfig`/`.gitignore`/`.nvmrc`/lockfile/README；提交 `b2b8322`
 
 - 建立 `teamflow-server/`、`teamflow-web/`、`deploy/`、`docs/` 的仓库结构并初始化 Git。
 - 后端创建 Spring Boot 4.1.3 项目，配置 Java 21、Maven Wrapper、基础包结构、配置文件分层和统一日志格式。
@@ -163,6 +186,8 @@
 
 **模块：PostgreSQL、Flyway、基础数据模型**
 
+**完成状态：** ✅ 已完成（2026-12-13）｜证据：`V1__init.sql`（14 张表、复合外键、部分唯一索引）、`V2__workspace_single_owner.sql`、`docs/ER.md`；真实 PG 17 空库执行通过
+
 - 配置 PostgreSQL 数据源、MyBatis、Mapper 扫描和 Flyway。
 - 创建第一批迁移：`users`、`workspaces`、`workspace_members`、`workspace_invitations`、`refresh_sessions`。
 - 定义主键、外键、唯一约束、必要索引、时间字段、状态字段和软删除字段。
@@ -176,6 +201,8 @@
 ### Day 04｜12 月 17 日：后端公共基础设施
 
 **模块：统一响应、异常、校验、分页、TraceId、MyBatis**
+
+**完成状态：** ✅ 已完成（2026-12-13）｜证据：`ApiResponse`/`PageResponse`/`GlobalExceptionHandler`/`TraceIdFilter`、`PageQuery` 与 `SortWhitelist`、异常与 TraceId 组件测试；提交 `5a43745`
 
 - 实现统一成功响应、统一错误响应和全局异常处理。
 - 统一参数校验、分页 DTO、排序字段白名单和时间格式。
@@ -191,6 +218,8 @@
 
 **模块：auth、user、Spring Security**
 
+**完成状态：** ✅ 已完成（2026-12-13）｜证据：注册/登录/JWT/Security 过滤链、`AuthServiceTest`、`AccessTokenServiceTest`、`AuthControllerValidationTest`、集成测试；提交 `81c32f6`、`5061337`
+
 - 实现注册：邮箱唯一校验、密码策略、BCrypt 哈希保存。
 - 实现登录：验证密码、签发短期 Access Token，响应中不泄露密码哈希。
 - 配置 Spring Security 过滤链、匿名路由、受保护路由和认证主体解析。
@@ -204,6 +233,8 @@
 ### Day 06｜12 月 19 日：Refresh Token、会话管理与登出
 
 **模块：RefreshSession、Cookie、CSRF**
+
+**完成状态：** ✅ 已完成（2026-12-13）｜证据：Refresh Token 轮换与令牌族重放撤销（独立事务）、会话列表/撤销、CSRF 限定 refresh/logout；`RefreshTokenServiceTest` 与集成测试覆盖轮换、重放、登出后刷新 401
 
 - 实现 Refresh Token 生成、Hash 存储、HttpOnly Cookie 设置和轮换。
 - 实现令牌族标识、旧令牌重放检测、会话撤销和过期处理。
@@ -219,6 +250,8 @@
 
 **模块：workspace、member、RBAC 基础**
 
+**完成状态：** ✅ 已完成（2026-12-13）｜证据：工作区 CRUD、`WorkspaceAccess` 权限判定、单一 OWNER 约束、注册页与工作区切换 store、跨租户 404/角色不足 403 测试；提交 `0e50803`、`cfd7f27`
+
 - 实现创建工作区、当前用户工作区列表、工作区详情和修改接口。
 - 创建工作区时，在同一事务中写入 `workspaces.owner_id` 与 OWNER 成员记录。
 - 实现工作区切换所需的前端状态和工作区上下文解析。
@@ -230,6 +263,8 @@
 **验收条件：** 用户注册登录后能创建工作区；创建者是唯一 OWNER；其他工作区资源无法通过伪造 ID 读取。
 
 **第一周阶段门禁：** 后端和前端可运行；用户认证、会话刷新、工作区创建与租户边界有自动化测试。未达到门禁，不进入项目任务模块开发。
+
+**门禁结论：✅ 已达成（2026-12-13）**。自动化测试已入库并由 CI 执行（65 个本地可执行测试 + 2 个 Testcontainers 集成测试）。
 
 ---
 

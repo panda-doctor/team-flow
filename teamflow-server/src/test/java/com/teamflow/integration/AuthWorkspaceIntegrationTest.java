@@ -139,6 +139,27 @@ class AuthWorkspaceIntegrationTest {
                 null, alice.token(), null).status());
     }
 
+    @Test
+    void logoutRevokesRefreshToken() throws Exception {
+        Account account = registerAndLogin("it-logout");
+        HttpClient client = account.client();
+        String refreshCookie = cookieValue(client, "tf_refresh");
+        assertNotNull(refreshCookie);
+
+        HttpResult csrfResponse = send(client, "GET", "/api/auth/csrf", null, null, null);
+        String csrfToken = json(csrfResponse.body(), "$.data.token");
+        String xsrfCookie = cookieValue(client, "XSRF-TOKEN");
+        assertNotNull(xsrfCookie);
+
+        HttpResult logout = send(client, "POST", "/api/auth/logout", null, account.token(), csrfToken);
+        assertEquals(204, logout.status());
+
+        // 登出后旧刷新令牌已撤销：即使手工回放 Cookie 也应 401
+        String replayCookie = "tf_refresh=" + refreshCookie + "; XSRF-TOKEN=" + xsrfCookie;
+        assertEquals(401, sendWithoutCookies("POST", "/api/auth/refresh", "{}", replayCookie, csrfToken).status());
+        assertEquals(401, send(client, "POST", "/api/auth/refresh", "{}", null, csrfToken).status());
+    }
+
     private Account registerAndLogin(String prefix) throws Exception {
         String email = uniqueEmail(prefix);
         HttpClient client = newClient();
