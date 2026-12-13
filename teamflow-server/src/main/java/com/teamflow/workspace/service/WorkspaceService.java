@@ -17,7 +17,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
-/** 工作区用例：创建时自动成为 OWNER，删除为级联软删除。 */
+/**
+ * 工作区模块入口：工作区 CRUD、租户边界校验与所有权转让。
+ * 创建时自动写入 OWNER，删除为级联软删除。
+ */
 @Service
 public class WorkspaceService {
 

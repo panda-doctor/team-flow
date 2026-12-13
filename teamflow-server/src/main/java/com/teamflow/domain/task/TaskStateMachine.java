@@ -10,7 +10,8 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 任务状态机，转移矩阵以 docs/TECHNICAL_DESIGN.md 7.1 为准。
+ * 领域模块入口：业务枚举与任务状态机等不依赖框架的领域规则。
+ * 本类实现状态转换矩阵，转移规则以 docs/TECHNICAL_DESIGN.md 7.1 为准。
  */
 public final class TaskStateMachine {
 

@@ -14,8 +14,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 
 /**
- * 成员管理：OWNER 不可被修改或移除；ADMIN 不能管理其他 ADMIN；
- * 角色变更与移除统一经过 WorkspaceAccess 校验，见 docs/TECHNICAL_DESIGN.md 6.2.1。
+ * 成员模块入口：工作区成员列表、角色调整与成员移除。
+ * OWNER 不可被修改或移除；ADMIN 不能管理其他 ADMIN；角色变更统一经过 WorkspaceAccess 校验。
  */
 @Service
 public class MemberService {

@@ -6,7 +6,8 @@ import com.teamflow.common.web.TraceIds;
 import java.time.Instant;
 
 /**
- * 统一响应封装，字段与 docs/API.md 1.2 / 1.3 对齐。
+ * 公共基础模块的响应契约：统一成功/错误响应结构，字段与 docs/API.md 1.2 / 1.3 对齐。
+ * 该模块还包含错误码与全局异常、TraceId、分页与排序白名单、限流与安全工具。
  */
 public record ApiResponse<T>(String code, String message, T data, Instant timestamp, String traceId) {
 

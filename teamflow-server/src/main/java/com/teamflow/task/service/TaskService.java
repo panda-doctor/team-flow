@@ -33,8 +33,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 任务用例：状态只能通过状态机变更，写操作使用乐观锁；
- * 看板列内重排使用 PostgreSQL 事务级 advisory lock 串行化（ADR-009）。
+ * 任务模块入口：任务 CRUD、状态机流转、看板排序、乐观锁与任务历史。
+ * 状态只能通过状态机变更，写操作使用乐观锁；列内排序用 PostgreSQL 事务级 advisory lock 串行化。
  */
 @Service
 public class TaskService {

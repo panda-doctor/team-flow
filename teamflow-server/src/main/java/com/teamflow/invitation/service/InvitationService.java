@@ -26,8 +26,8 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * 邀请生命周期：Token 只存哈希、一次性使用、7 天有效；
- * 接受时校验邮箱与令牌绑定关系，并在事务内复用/创建成员行。
+ * 邀请模块入口：邀请创建、查询、撤销，以及令牌校验与接受邀请。
+ * Token 只存哈希、一次性使用、7 天有效；接受时校验邮箱并在事务内复用/创建成员行。
  */
 @Service
 public class InvitationService {

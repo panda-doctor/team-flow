@@ -14,7 +14,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.util.List;
 
-/** 当前用户资料与登录会话的读写；会话数据来自 refresh_sessions。 */
+/**
+ * 用户模块入口：用户资料读写，以及当前用户登录会话的查询与撤销。
+ * 会话数据来自 refresh_sessions。
+ */
 @Service
 public class UserService {
 

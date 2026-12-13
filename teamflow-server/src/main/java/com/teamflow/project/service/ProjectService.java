@@ -20,8 +20,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 项目用例：创建/修改/删除需要 MANAGER 及以上（ADR-015），查询需要工作区成员。
- * 项目状态仅 ACTIVE / ARCHIVED，归档不影响数据可见性。
+ * 项目模块入口：项目分页、创建、修改、归档与删除。
+ * 创建/修改/删除需要 MANAGER 及以上（ADR-015），删除会级联软删除其下任务。
  */
 @Service
 public class ProjectService {

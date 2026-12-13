@@ -13,6 +13,10 @@ import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 
+/**
+ * 配置模块入口：Spring Security、JWT、MyBatis、WebSocket 与配置属性绑定。
+ * 本类定义无状态安全过滤链、CSRF 适用范围与密码编码器。
+ */
 @Configuration
 public class SecurityConfig {
 
