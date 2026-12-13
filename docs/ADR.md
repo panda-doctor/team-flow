@@ -72,3 +72,10 @@
 
 - 决策：MVP 固定 7 天（`InvitationService.TTL`）。
 - 影响：当前不可配置；需要时改为 `app.invitation.ttl` 并补测试。
+
+## ADR-015 项目与任务的操作权限
+
+- 项目：创建/修改/删除需要 OWNER/ADMIN/MANAGER；MEMBER 与 VIEWER 只读。
+- 任务：创建/编辑/移动需要 MEMBER 及以上；删除任务需要 MANAGER 及以上；VIEWER 全部只读。
+- `ARCHIVED` 项目只读：禁止新建、修改、移动任务，查询与历史不受影响。
+- 理由：TECH 6.2 对 MEMBER 的项目操作留了“按策略”，这里统一为“成员可协作任务、管理项目需要更高角色”。
