@@ -1,0 +1,218 @@
+package com.teamflow.integration;
+
+import com.jayway.jsonpath.JsonPath;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.utility.DockerImageName;
+
+import java.net.CookieManager;
+import java.net.HttpCookie;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpHeaders;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+
+/**
+ * 真实 PostgreSQL 容器上的接口级集成测试：Flyway 迁移、认证与租户隔离、邀请流程。
+ * 无 Docker 的环境（本地 Windows）自动跳过；CI 的 ubuntu runner 会实际执行。
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Testcontainers(disabledWithoutDocker = true)
+class AuthWorkspaceIntegrationTest {
+
+    @Container
+    static final PostgreSQLContainer<?> POSTGRES =
+            new PostgreSQLContainer<>(DockerImageName.parse("postgres:17"));
+
+    @DynamicPropertySource
+    static void datasourceProperties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", POSTGRES::getUsername);
+        registry.add("spring.datasource.password", POSTGRES::getPassword);
+    }
+
+    @Value("${local.server.port}")
+    private int port;
+
+    @Test
+    void authenticationFlowIssuesTokensAndRejectsBadCredentials() throws Exception {
+        String email = uniqueEmail("it-auth");
+        HttpClient client = newClient();
+
+        String registerBody = """
+                {"email":"%s","password":"Password123","displayName":"IT"}
+                """.formatted(email);
+        assertEquals(201, send(client, "POST", "/api/auth/register", registerBody, null, null).status());
+        assertEquals(409, send(client, "POST", "/api/auth/register", registerBody, null, null).status());
+
+        String wrongPassword = """
+                {"email":"%s","password":"WrongPass123"}
+                """.formatted(email);
+        assertEquals(401, send(client, "POST", "/api/auth/login", wrongPassword, null, null).status());
+
+        String loginBody = """
+                {"email":"%s","password":"Password123"}
+                """.formatted(email);
+        HttpResult login = send(client, "POST", "/api/auth/login", loginBody, null, null);
+        assertEquals(200, login.status());
+        String accessToken = json(login.body(), "$.data.accessToken");
+        String refreshCookie = cookieValue(client, "tf_refresh");
+        assertNotNull(accessToken);
+        assertNotNull(refreshCookie);
+
+        HttpResult me = send(client, "GET", "/api/users/me", null, accessToken, null);
+        assertEquals(200, me.status());
+        assertEquals(email, json(me.body(), "$.data.email"));
+        assertEquals(401, send(client, "GET", "/api/users/me", null, null, null).status());
+
+        // CSRF：refresh 依赖 Cookie，必须带 X-XSRF-TOKEN 头
+        HttpResult csrfResponse = send(client, "GET", "/api/auth/csrf", null, null, null);
+        String csrfToken = json(csrfResponse.body(), "$.data.token");
+        String xsrfCookie = cookieValue(client, "XSRF-TOKEN");
+        assertNotNull(xsrfCookie);
+
+        HttpResult refresh = send(client, "POST", "/api/auth/refresh", "{}", null, csrfToken);
+        assertEquals(200, refresh.status());
+        String rotatedCookie = cookieValue(client, "tf_refresh");
+        assertNotNull(rotatedCookie);
+        assertNotEquals(refreshCookie, rotatedCookie);
+
+        // 重放旧刷新令牌：401，并撤销令牌族，当前令牌也失效
+        String replayCookie = "tf_refresh=" + refreshCookie + "; XSRF-TOKEN=" + xsrfCookie;
+        assertEquals(401, sendWithoutCookies("POST", "/api/auth/refresh", "{}", replayCookie, csrfToken).status());
+        assertEquals(401, send(client, "POST", "/api/auth/refresh", "{}", null, csrfToken).status());
+    }
+
+    @Test
+    void workspaceInvitationAndTenantIsolationFlow() throws Exception {
+        Account alice = registerAndLogin("it-alice");
+        Account bob = registerAndLogin("it-bob");
+
+        HttpResult created = send(alice.client(), "POST", "/api/workspaces",
+                "{\"name\":\"IT Workspace\",\"description\":\"integration\"}", alice.token(), null);
+        assertEquals(201, created.status());
+        long workspaceId = Long.parseLong(json(created.body(), "$.data.id"));
+        assertEquals("OWNER", json(created.body(), "$.data.role"));
+
+        // 非成员不可见：统一 404
+        assertEquals(404, send(bob.client(), "GET", "/api/workspaces/" + workspaceId, null,
+                bob.token(), null).status());
+
+        String inviteBody = """
+                {"email":"%s","role":"MEMBER"}
+                """.formatted(bob.email());
+        HttpResult invitation = send(alice.client(), "POST",
+                "/api/workspaces/" + workspaceId + "/invitations", inviteBody, alice.token(), null);
+        assertEquals(201, invitation.status());
+        String inviteToken = json(invitation.body(), "$.data.token");
+
+        assertEquals(200, send(bob.client(), "POST", "/api/invitations/" + inviteToken + "/accept",
+                "{}", bob.token(), null).status());
+        assertEquals(409, send(bob.client(), "POST", "/api/invitations/" + inviteToken + "/accept",
+                "{}", bob.token(), null).status());
+
+        // MEMBER 无邀请权限；成员列表可读
+        assertEquals(403, send(bob.client(), "POST", "/api/workspaces/" + workspaceId + "/invitations",
+                "{\"email\":\"someone@example.com\",\"role\":\"MEMBER\"}", bob.token(), null).status());
+        assertEquals(200, send(bob.client(), "GET", "/api/workspaces/" + workspaceId + "/members",
+                null, bob.token(), null).status());
+
+        // 软删除后不可见
+        assertEquals(204, send(alice.client(), "DELETE", "/api/workspaces/" + workspaceId,
+                null, alice.token(), null).status());
+        assertEquals(404, send(alice.client(), "GET", "/api/workspaces/" + workspaceId,
+                null, alice.token(), null).status());
+    }
+
+    private Account registerAndLogin(String prefix) throws Exception {
+        String email = uniqueEmail(prefix);
+        HttpClient client = newClient();
+        String body = """
+                {"email":"%s","password":"Password123","displayName":"%s"}
+                """.formatted(email, prefix);
+        assertEquals(201, send(client, "POST", "/api/auth/register", body, null, null).status());
+        HttpResult login = send(client, "POST", "/api/auth/login",
+                "{\"email\":\"%s\",\"password\":\"Password123\"}".formatted(email), null, null);
+        assertEquals(200, login.status());
+        return new Account(email, json(login.body(), "$.data.accessToken"), client);
+    }
+
+    private HttpClient newClient() {
+        return HttpClient.newBuilder()
+                .cookieHandler(new CookieManager())
+                .connectTimeout(Duration.ofSeconds(5))
+                .build();
+    }
+
+    private HttpResult send(HttpClient client, String method, String path, String body,
+                            String token, String csrf) throws Exception {
+        return execute(client, method, path, body, token, csrf, null);
+    }
+
+    private HttpResult sendWithoutCookies(String method, String path, String body,
+                                          String cookieHeader, String csrf) throws Exception {
+        return execute(HttpClient.newHttpClient(), method, path, body, null, csrf, cookieHeader);
+    }
+
+    private HttpResult execute(HttpClient client, String method, String path, String body, String token,
+                               String csrf, String cookieHeader) throws Exception {
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                .timeout(Duration.ofSeconds(20))
+                .header("Content-Type", "application/json");
+        if (token != null) {
+            builder.header("Authorization", "Bearer " + token);
+        }
+        if (csrf != null) {
+            builder.header("X-XSRF-TOKEN", csrf);
+        }
+        if (cookieHeader != null) {
+            builder.header("Cookie", cookieHeader);
+        }
+        if (body == null) {
+            builder.method(method, HttpRequest.BodyPublishers.noBody());
+        } else {
+            builder.method(method, HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
+        }
+        HttpResponse<String> response = client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+        return new HttpResult(response.statusCode(), response.body(), response.headers());
+    }
+
+    private static String cookieValue(HttpClient client, String name) {
+        CookieManager manager = (CookieManager) client.cookieHandler().orElseThrow();
+        List<HttpCookie> cookies = manager.getCookieStore().getCookies();
+        return cookies.stream()
+                .filter(cookie -> cookie.getName().equals(name))
+                .map(HttpCookie::getValue)
+                .findFirst()
+                .orElse(null);
+    }
+
+    private static String json(String body, String path) {
+        return JsonPath.read(body, path);
+    }
+
+    private static String uniqueEmail(String prefix) {
+        return prefix + "-" + UUID.randomUUID().toString().substring(0, 8) + "@example.com";
+    }
+
+    private record HttpResult(int status, String body, HttpHeaders headers) {
+    }
+
+    private record Account(String email, String token, HttpClient client) {
+    }
+}

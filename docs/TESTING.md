@@ -95,6 +95,28 @@ Testcontainers 2.x 的模块坐标带 `testcontainers-` 前缀（如 `testcontai
 
 使用 Testcontainers 启动真实 PostgreSQL，验证 Flyway 从空数据库迁移、Mapper SQL、事务及数据库约束。
 
+### 5.0 已入库的接口级集成测试
+
+`teamflow-server/src/test/java/com/teamflow/integration/AuthWorkspaceIntegrationTest.java`
+
+| 覆盖点 | 断言 |
+|---|---|
+| Flyway 空库迁移 | 容器启动后注册即依赖迁移表，失败则测试失败 |
+| 认证 | 注册 201、重复邮箱 409、错误密码 401、无 Token 401、`/me` 200 |
+| Refresh 轮换与 CSRF | 携带 `XSRF-TOKEN` Cookie 与同名头刷新 200，旧令牌重放 401，令牌族撤销后当前令牌 401 |
+| 租户隔离 | 非成员访问工作区 404 |
+| 邀请 | 创建 201、接受 200、重复接受 409、MEMBER 邀请 403 |
+| 软删除 | 删除工作区 204 后读取 404 |
+
+执行方式与限制：
+
+- 类上使用 `@Testcontainers(disabledWithoutDocker = true)`：**无 Docker 的本地环境自动跳过**（不会创建 Spring 上下文）。
+- CI（GitHub Actions Ubuntu runner 自带 Docker）执行 `./mvnw verify` 时会真实运行这两条用例。
+- 测试不使用 Redis：限流组件在 Redis 不可用时降级放行，避免引入额外容器依赖。
+
+接口契约层的快速测试（不启动 Spring 容器）见
+`src/test/java/com/teamflow/auth/AuthControllerValidationTest.java`，覆盖 DTO 校验与 201/400/409/统一响应结构。
+
 ### 5.1 必测用例
 
 - Flyway 在空数据库上完整执行。
