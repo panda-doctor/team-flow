@@ -35,8 +35,6 @@ public class UserController {
 
     /**
      * 查询当前登录用户资料
-     * @param jwt
-     * @return
      */
     @GetMapping("/me")
     public ApiResponse<UserProfileDto> me(@AuthenticationPrincipal Jwt jwt) {
@@ -45,9 +43,6 @@ public class UserController {
 
     /**
      * 修改当前登录用户资料
-     * @param jwt
-     * @param request
-     * @return
      */
     @PatchMapping("/me")
     public ApiResponse<UserProfileDto> updateMe(@AuthenticationPrincipal Jwt jwt,
@@ -57,8 +52,6 @@ public class UserController {
 
     /**
      * 查询当前用户的有效登录会话
-     * @param jwt
-     * @return
      */
     @GetMapping("/sessions")
     public ApiResponse<List<SessionDto>> sessions(@AuthenticationPrincipal Jwt jwt) {
@@ -67,15 +60,9 @@ public class UserController {
 
     /**
      *
-     * @param jwt
-     * @param sessionId
-     * @return
      */
     /**
      * 撤销当前用户的指定会话
-     * @param jwt
-     * @param sessionId
-     * @return
      */
     @DeleteMapping("/sessions/{sessionId}")
     public ResponseEntity<Void> revokeSession(@AuthenticationPrincipal Jwt jwt,

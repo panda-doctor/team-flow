@@ -37,9 +37,6 @@ public class WorkspaceController {
 
     /**
      * 创建工作区，创建者自动成为 OWNER
-     * @param jwt
-     * @param request
-     * @return
      */
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
@@ -50,8 +47,6 @@ public class WorkspaceController {
 
     /**
      * 查询当前用户所属的工作区列表
-     * @param jwt
-     * @return
      */
     @GetMapping
     public ApiResponse<List<WorkspaceDto>> list(@AuthenticationPrincipal Jwt jwt) {
@@ -60,9 +55,6 @@ public class WorkspaceController {
 
     /**
      * 查询指定工作区详情
-     * @param jwt
-     * @param workspaceId
-     * @return
      */
     @GetMapping("/{workspaceId}")
     public ApiResponse<WorkspaceDto> get(@AuthenticationPrincipal Jwt jwt, @PathVariable Long workspaceId) {
@@ -71,10 +63,6 @@ public class WorkspaceController {
 
     /**
      * 修改工作区基础信息
-     * @param jwt
-     * @param workspaceId
-     * @param request
-     * @return
      */
     @PutMapping("/{workspaceId}")
     public ApiResponse<WorkspaceDto> update(@AuthenticationPrincipal Jwt jwt, @PathVariable Long workspaceId,
@@ -84,9 +72,6 @@ public class WorkspaceController {
 
     /**
      * 删除工作区并级联软删除其下资源
-     * @param jwt
-     * @param workspaceId
-     * @return
      */
     @DeleteMapping("/{workspaceId}")
     public ResponseEntity<Void> delete(@AuthenticationPrincipal Jwt jwt, @PathVariable Long workspaceId) {
@@ -96,10 +81,6 @@ public class WorkspaceController {
 
     /**
      * 转让工作区所有权
-     * @param jwt
-     * @param workspaceId
-     * @param request
-     * @return
      */
     @PostMapping("/{workspaceId}/transfer-ownership")
     public ApiResponse<WorkspaceDto> transferOwnership(@AuthenticationPrincipal Jwt jwt,

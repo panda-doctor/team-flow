@@ -4,6 +4,7 @@ import com.teamflow.task.entity.TaskHistoryEntity;
 
 import java.time.Instant;
 
+/** 任务状态变更历史的对外视图。 */
 public record TaskHistoryDto(Long id, Long operatorId, String oldStatus, String newStatus,
                              String remark, Instant createdAt) {
 

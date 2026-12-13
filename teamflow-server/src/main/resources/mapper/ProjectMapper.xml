@@ -3,6 +3,8 @@
         "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.teamflow.project.mapper.ProjectMapper">
 
+    <!-- projects：项目分页与筛选、创建/更新、软删除与级联任务软删除 -->
+
     <resultMap id="projectMap" type="com.teamflow.project.entity.ProjectEntity">
         <id property="id" column="id"/>
         <result property="workspaceId" column="workspace_id"/>

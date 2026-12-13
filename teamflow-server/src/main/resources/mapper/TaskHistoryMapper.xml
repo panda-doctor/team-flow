@@ -3,6 +3,8 @@
         "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.teamflow.task.mapper.TaskHistoryMapper">
 
+    <!-- task_history：状态变更写入与按任务查询 -->
+
     <resultMap id="historyMap" type="com.teamflow.task.entity.TaskHistoryEntity">
         <id property="id" column="id"/>
         <result property="workspaceId" column="workspace_id"/>

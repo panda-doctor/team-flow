@@ -54,9 +54,6 @@ public class AuthController {
 
     /**
      * 注册新用户
-     * @param request
-     * @param servletRequest
-     * @return
      */
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.CREATED)
@@ -68,9 +65,6 @@ public class AuthController {
 
     /**
      * 登录并签发 Access Token，同时通过 Cookie 下发 Refresh Token
-     * @param request
-     * @param servletRequest
-     * @return
      */
     @PostMapping("/login")
     public ResponseEntity<ApiResponse<AuthResponse>> login(@Valid @RequestBody LoginRequest request,
@@ -83,9 +77,6 @@ public class AuthController {
 
     /**
      * 使用 Refresh Cookie 轮换令牌并签发新的 Access Token
-     * @param refreshToken
-     * @param servletRequest
-     * @return
      */
     @PostMapping("/refresh")
     public ResponseEntity<ApiResponse<AuthResponse>> refresh(
@@ -103,8 +94,6 @@ public class AuthController {
 
     /**
      * 登出并撤销当前刷新令牌，清理 Refresh Cookie
-     * @param refreshToken
-     * @return
      */
     @PostMapping("/logout")
     public ResponseEntity<Void> logout(
@@ -117,8 +106,6 @@ public class AuthController {
 
     /**
      * 获取 CSRF Token，供 refresh 与 logout 使用
-     * @param servletRequest
-     * @return
      */
     @GetMapping("/csrf")
     public ApiResponse<CsrfTokenResponse> csrf(jakarta.servlet.http.HttpServletRequest servletRequest) {

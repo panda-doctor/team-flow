@@ -6,6 +6,7 @@ import org.apache.ibatis.annotations.Param;
 
 import java.util.List;
 
+/** task_history 表访问：状态变更与查询，历史不随任务软删除清理。 */
 @Mapper
 public interface TaskHistoryMapper {
 

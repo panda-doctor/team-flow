@@ -3,6 +3,8 @@
         "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.teamflow.task.mapper.TaskMapper">
 
+    <!-- tasks：任务 CRUD、分页筛选、看板排序（advisory lock）与乐观锁更新 -->
+
     <resultMap id="taskMap" type="com.teamflow.task.entity.TaskEntity">
         <id property="id" column="id"/>
         <result property="workspaceId" column="workspace_id"/>

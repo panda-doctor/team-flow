@@ -38,13 +38,6 @@ public class ProjectController {
 
     /**
      * 分页查询工作区项目
-     * @param jwt
-     * @param workspaceId
-     * @param page
-     * @param size
-     * @param sort
-     * @param status
-     * @return
      */
     @GetMapping
     public ApiResponse<PageResponse<ProjectDto>> list(@AuthenticationPrincipal Jwt jwt,
@@ -59,10 +52,6 @@ public class ProjectController {
 
     /**
      * 创建工作区项目
-     * @param jwt
-     * @param workspaceId
-     * @param request
-     * @return
      */
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
@@ -73,10 +62,6 @@ public class ProjectController {
 
     /**
      * 查询项目详情
-     * @param jwt
-     * @param workspaceId
-     * @param projectId
-     * @return
      */
     @GetMapping("/{projectId}")
     public ApiResponse<ProjectDto> get(@AuthenticationPrincipal Jwt jwt, @PathVariable Long workspaceId,
@@ -86,11 +71,6 @@ public class ProjectController {
 
     /**
      * 修改项目信息或归档状态
-     * @param jwt
-     * @param workspaceId
-     * @param projectId
-     * @param request
-     * @return
      */
     @PutMapping("/{projectId}")
     public ApiResponse<ProjectDto> update(@AuthenticationPrincipal Jwt jwt, @PathVariable Long workspaceId,
@@ -101,17 +81,6 @@ public class ProjectController {
 
     /**
      * 删除指定工作空间下的项目
-     * @param jwt
-     * @param workspaceId
-     * @param projectId
-     * @return
-     */
-    /**
-     * 删除指定工作空间下的项目
-     * @param jwt
-     * @param workspaceId
-     * @param projectId
-     * @return
      */
     @DeleteMapping("/{projectId}")
     public ResponseEntity<Void> delete(@AuthenticationPrincipal Jwt jwt, @PathVariable Long workspaceId,

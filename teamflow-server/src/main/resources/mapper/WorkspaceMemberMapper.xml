@@ -3,6 +3,8 @@
         "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.teamflow.member.mapper.WorkspaceMemberMapper">
 
+    <!-- workspace_members：成员关系查询、角色调整、软删除与重新邀请复用 -->
+
     <resultMap id="memberMap" type="com.teamflow.member.entity.WorkspaceMemberEntity">
         <id property="id" column="id"/>
         <result property="workspaceId" column="workspace_id"/>

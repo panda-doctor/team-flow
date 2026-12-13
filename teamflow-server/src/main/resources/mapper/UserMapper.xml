@@ -3,6 +3,8 @@
         "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.teamflow.user.mapper.UserMapper">
 
+    <!-- users 表：注册写入、按邮箱/ID 查询与资料更新 -->
+
     <resultMap id="userMap" type="com.teamflow.user.entity.UserEntity">
         <id property="id" column="id"/>
         <result property="email" column="email"/>

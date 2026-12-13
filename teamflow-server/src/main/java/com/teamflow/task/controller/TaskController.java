@@ -44,16 +44,6 @@ public class TaskController {
 
     /**
      * 分页查询项目任务
-     * @param jwt
-     * @param workspaceId
-     * @param projectId
-     * @param page
-     * @param size
-     * @param sort
-     * @param status
-     * @param priority
-     * @param assigneeId
-     * @return
      */
     @GetMapping("/projects/{projectId}/tasks")
     public ApiResponse<PageResponse<TaskDto>> list(@AuthenticationPrincipal Jwt jwt,
@@ -71,11 +61,6 @@ public class TaskController {
 
     /**
      * 在项目下创建任务
-     * @param jwt
-     * @param workspaceId
-     * @param projectId
-     * @param request
-     * @return
      */
     @PostMapping("/projects/{projectId}/tasks")
     @ResponseStatus(HttpStatus.CREATED)
@@ -87,10 +72,6 @@ public class TaskController {
 
     /**
      * 查询任务详情
-     * @param jwt
-     * @param workspaceId
-     * @param taskId
-     * @return
      */
     @GetMapping("/tasks/{taskId}")
     public ApiResponse<TaskDto> get(@AuthenticationPrincipal Jwt jwt, @PathVariable Long workspaceId,
@@ -100,11 +81,6 @@ public class TaskController {
 
     /**
      * 修改任务字段（乐观锁）
-     * @param jwt
-     * @param workspaceId
-     * @param taskId
-     * @param request
-     * @return
      */
     @PutMapping("/tasks/{taskId}")
     public ApiResponse<TaskDto> update(@AuthenticationPrincipal Jwt jwt, @PathVariable Long workspaceId,
@@ -115,11 +91,6 @@ public class TaskController {
 
     /**
      * 移动任务或调整看板排序
-     * @param jwt
-     * @param workspaceId
-     * @param taskId
-     * @param request
-     * @return
      */
     @PatchMapping("/tasks/{taskId}/move")
     public ApiResponse<TaskDto> move(@AuthenticationPrincipal Jwt jwt, @PathVariable Long workspaceId,
@@ -130,10 +101,6 @@ public class TaskController {
 
     /**
      * 删除任务
-     * @param jwt
-     * @param workspaceId
-     * @param taskId
-     * @return
      */
     @DeleteMapping("/tasks/{taskId}")
     public ResponseEntity<Void> delete(@AuthenticationPrincipal Jwt jwt, @PathVariable Long workspaceId,
@@ -144,10 +111,6 @@ public class TaskController {
 
     /**
      * 查询任务状态变更历史
-     * @param jwt
-     * @param workspaceId
-     * @param taskId
-     * @return
      */
     @GetMapping("/tasks/{taskId}/history")
     public ApiResponse<List<TaskHistoryDto>> history(@AuthenticationPrincipal Jwt jwt,

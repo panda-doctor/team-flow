@@ -3,6 +3,8 @@
         "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.teamflow.auth.mapper.RefreshSessionMapper">
 
+    <!-- refresh_sessions：刷新令牌签发、轮换消费、令牌族撤销与会话列表 -->
+
     <resultMap id="sessionMap" type="com.teamflow.auth.entity.RefreshSessionEntity">
         <id property="id" column="id"/>
         <result property="userId" column="user_id"/>
