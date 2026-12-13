@@ -1,9 +1,14 @@
 logging:
   level:
+    # Mapper 接口所在包：MyBatis 以 Mapper 全限定名为 logger 输出 SQL 与参数
     com.teamflow: DEBUG
-    org.springframework.jdbc.core: DEBUG
 
 management:
   endpoint:
     health:
       show-details: always
+
+mybatis:
+  configuration:
+    # 仅开发环境把 SQL 交给 SLF4J 输出；生产不开启，避免日志泄露与性能损耗
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl

@@ -203,5 +203,9 @@ TeamFlow 面向中小型团队和企业组织，提供工作区管理、项目�
 | `API.md` | REST API、DTO 示例、错误码、STOMP 协议 |
 | `DEPLOYMENT.md` | 环境变量、Docker、Nginx、CI/CD、监控、备份恢复 |
 | `TESTING.md` | 测试策略、测试矩阵、性能目标、质量门禁和 Definition of Done |
+| `ADR.md` | 已裁决的架构与实现决策记录 |
+| `ER.md` | 数据模型、表结构与关键约束 |
+| `DEVELOPMENT_PROGRESS.md` | 逐日开发进度、测试证据与阻塞项 |
+| `TeamFlow_42天逐日开发实施计划.md` | 42 天逐日任务、交付物与验收条件 |
 
 本文件及上述文档均位于 `docs/` 目录，链接使用同目录相对路径；若调整文件位置，必须同步修正全部链接。

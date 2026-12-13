@@ -1,0 +1,44 @@
+# TeamFlow 开发进度记录
+
+> 用途：逐日记录任务完成状态、测试证据与阻塞项，对应 `TeamFlow_42天逐日开发实施计划.md`。
+> 更新规则：每天收尾时追加/更新当日行；测试证据必须可复现；阻塞项写明影响与临时方案。
+
+## 第一周（2026-12-14 至 2026-12-20）
+
+| 日期 | 计划任务 | 状态 | 完成内容 | 测试证据 | 遗留 |
+|---|---|---|---|---|---|
+| Day 01 | 技术决策与文档基线 | 基本完成 | 五份文档冲突已修订（Security 7.1.x、MyBatis 表述、Testcontainers 坐标、409、Dockerfile 路径、相对链接）；决策以 `docs/ADR.md` 归档 | 文档审查 + 提交 `8a4128c` | 依赖清单的“必需/可选”标注仍待补全 |
+| Day 02 | 仓库与工程骨架 | 完成 | 后端 75 个源文件、Maven Wrapper、配置分层；前端 Vue3+TS+Vite+Element Plus+Pinia+Router+Axios+ESLint+Vitest | `mvnw verify`、`npm run build` 通过 | — |
+| Day 03 | 数据库与首批迁移 | 完成 | `V1__init.sql` 14 张表、复合外键、部分唯一索引、软删除；`V2__workspace_single_owner.sql` 补单一 OWNER 约束 | 真实 PG 17 空库执行 + 跨租户约束反向验证 | ER 图见 `docs/ER.md` |
+| Day 04 | 后端公共基础设施 | 完成 | 统一响应/异常/校验、TraceId Filter、分页 DTO 与排序白名单、异常与 TraceId 组件测试 | `GlobalExceptionHandlerTest`、`TraceIdFilterTest`、`PageQueryTest`、`SortWhitelistTest` | 分页在 Day 09 项目列表落地 |
+| Day 05 | 注册、登录与 JWT | 完成 | 注册/登录、BCrypt、JWT HS256、Security 过滤链 | `AuthServiceTest`、`AccessTokenServiceTest`、端到端 21 项 | 接口级 MockMvc 测试待补 |
+| Day 06 | Refresh Token 与会话 | 完成 | 轮换、令牌族重放检测（独立事务撤销）、会话列表/撤销、CSRF | `RefreshTokenServiceTest`、端到端含并发/重放/登出用例 | 并发场景为单测模拟，无 Testcontainers 级验证 |
+| Day 07 | 工作区与第一周验收 | 完成 | 工作区 CRUD、创建事务写 OWNER、`WorkspaceAccess` 权限判定、注册页、工作区切换 store | `WorkspaceServiceTest`、端到端 28 项 | Playwright E2E 未跑（缺浏览器） |
+| Day 08（W2） | 成员/邀请/转让 | 完成（提前） | 成员角色规则、邀请生命周期、所有权转让 | `MemberServiceTest`、`InvitationServiceTest`、端到端 28 项 | — |
+
+### 第一周门禁核对
+
+| 门禁项 | 结论 | 说明 |
+|---|---|---|
+| 后端与前端可运行 | 通过 | `mvnw verify`、`npm run build` 均通过 |
+| 认证与会话刷新 | 通过 | 单测 + 真实环境端到端 |
+| 工作区创建与租户边界 | 通过 | 单测 + 跨租户 404/403 端到端 |
+| 自动化测试入库 | 部分通过 | 60 个后端测试已入库；接口级 E2E 仍为临时脚本 |
+
+## 当前阻塞与风险
+
+| 项 | 影响 | 临时方案 |
+|---|---|---|
+| Windows 未安装 Docker | Testcontainers 集成测试无法执行 | 使用本地 PostgreSQL 17 容器（WSL）做端到端验证 |
+| Playwright 浏览器未安装 | 前端 E2E 未运行 | 依赖 Vitest + 接口端到端 |
+| 端到端脚本未入库 | CI 不覆盖接口契约 | 计划随 Day 09 一并提交 `scripts/` 或转为 MockMvc |
+
+## 每日记录模板
+
+```text
+Day NN｜日期：任务名称
+- 今日完成：
+- 验证方式与结果：
+- 提交：
+- 遗留问题与明日计划：
+```
