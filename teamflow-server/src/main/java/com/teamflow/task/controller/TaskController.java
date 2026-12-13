@@ -42,6 +42,19 @@ public class TaskController {
         this.taskService = taskService;
     }
 
+    /**
+     * 分页查询项目任务
+     * @param jwt
+     * @param workspaceId
+     * @param projectId
+     * @param page
+     * @param size
+     * @param sort
+     * @param status
+     * @param priority
+     * @param assigneeId
+     * @return
+     */
     @GetMapping("/projects/{projectId}/tasks")
     public ApiResponse<PageResponse<TaskDto>> list(@AuthenticationPrincipal Jwt jwt,
                                                    @PathVariable Long workspaceId,
@@ -56,6 +69,14 @@ public class TaskController {
                 PageQuery.of(page, size, sort), status, priority, assigneeId));
     }
 
+    /**
+     * 在项目下创建任务
+     * @param jwt
+     * @param workspaceId
+     * @param projectId
+     * @param request
+     * @return
+     */
     @PostMapping("/projects/{projectId}/tasks")
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<TaskDto> create(@AuthenticationPrincipal Jwt jwt, @PathVariable Long workspaceId,
@@ -64,12 +85,27 @@ public class TaskController {
         return ApiResponse.success(taskService.create(workspaceId, projectId, CurrentUser.id(jwt), request));
     }
 
+    /**
+     * 查询任务详情
+     * @param jwt
+     * @param workspaceId
+     * @param taskId
+     * @return
+     */
     @GetMapping("/tasks/{taskId}")
     public ApiResponse<TaskDto> get(@AuthenticationPrincipal Jwt jwt, @PathVariable Long workspaceId,
                                     @PathVariable Long taskId) {
         return ApiResponse.success(taskService.get(workspaceId, taskId, CurrentUser.id(jwt)));
     }
 
+    /**
+     * 修改任务字段（乐观锁）
+     * @param jwt
+     * @param workspaceId
+     * @param taskId
+     * @param request
+     * @return
+     */
     @PutMapping("/tasks/{taskId}")
     public ApiResponse<TaskDto> update(@AuthenticationPrincipal Jwt jwt, @PathVariable Long workspaceId,
                                        @PathVariable Long taskId,
@@ -77,6 +113,14 @@ public class TaskController {
         return ApiResponse.success(taskService.update(workspaceId, taskId, CurrentUser.id(jwt), request));
     }
 
+    /**
+     * 移动任务或调整看板排序
+     * @param jwt
+     * @param workspaceId
+     * @param taskId
+     * @param request
+     * @return
+     */
     @PatchMapping("/tasks/{taskId}/move")
     public ApiResponse<TaskDto> move(@AuthenticationPrincipal Jwt jwt, @PathVariable Long workspaceId,
                                      @PathVariable Long taskId,
@@ -84,6 +128,13 @@ public class TaskController {
         return ApiResponse.success(taskService.move(workspaceId, taskId, CurrentUser.id(jwt), request));
     }
 
+    /**
+     * 删除任务
+     * @param jwt
+     * @param workspaceId
+     * @param taskId
+     * @return
+     */
     @DeleteMapping("/tasks/{taskId}")
     public ResponseEntity<Void> delete(@AuthenticationPrincipal Jwt jwt, @PathVariable Long workspaceId,
                                        @PathVariable Long taskId) {
@@ -91,6 +142,13 @@ public class TaskController {
         return ResponseEntity.noContent().build();
     }
 
+    /**
+     * 查询任务状态变更历史
+     * @param jwt
+     * @param workspaceId
+     * @param taskId
+     * @return
+     */
     @GetMapping("/tasks/{taskId}/history")
     public ApiResponse<List<TaskHistoryDto>> history(@AuthenticationPrincipal Jwt jwt,
                                                      @PathVariable Long workspaceId,

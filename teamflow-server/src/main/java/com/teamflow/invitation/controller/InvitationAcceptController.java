@@ -22,6 +22,12 @@ public class InvitationAcceptController {
         this.invitationService = invitationService;
     }
 
+    /**
+     * 接受邀请并加入工作区
+     * @param jwt
+     * @param token
+     * @return
+     */
     @PostMapping("/{token}/accept")
     public ApiResponse<WorkspaceDto> accept(@AuthenticationPrincipal Jwt jwt, @PathVariable String token) {
         return ApiResponse.success(invitationService.accept(token, CurrentUser.id(jwt)));

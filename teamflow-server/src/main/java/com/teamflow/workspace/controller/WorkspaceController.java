@@ -35,6 +35,12 @@ public class WorkspaceController {
         this.workspaceService = workspaceService;
     }
 
+    /**
+     * 创建工作区，创建者自动成为 OWNER
+     * @param jwt
+     * @param request
+     * @return
+     */
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<WorkspaceDto> create(@AuthenticationPrincipal Jwt jwt,
@@ -42,28 +48,59 @@ public class WorkspaceController {
         return ApiResponse.success(workspaceService.create(CurrentUser.id(jwt), request));
     }
 
+    /**
+     * 查询当前用户所属的工作区列表
+     * @param jwt
+     * @return
+     */
     @GetMapping
     public ApiResponse<List<WorkspaceDto>> list(@AuthenticationPrincipal Jwt jwt) {
         return ApiResponse.success(workspaceService.list(CurrentUser.id(jwt)));
     }
 
+    /**
+     * 查询指定工作区详情
+     * @param jwt
+     * @param workspaceId
+     * @return
+     */
     @GetMapping("/{workspaceId}")
     public ApiResponse<WorkspaceDto> get(@AuthenticationPrincipal Jwt jwt, @PathVariable Long workspaceId) {
         return ApiResponse.success(workspaceService.get(workspaceId, CurrentUser.id(jwt)));
     }
 
+    /**
+     * 修改工作区基础信息
+     * @param jwt
+     * @param workspaceId
+     * @param request
+     * @return
+     */
     @PutMapping("/{workspaceId}")
     public ApiResponse<WorkspaceDto> update(@AuthenticationPrincipal Jwt jwt, @PathVariable Long workspaceId,
                                             @Valid @RequestBody UpdateWorkspaceRequest request) {
         return ApiResponse.success(workspaceService.update(workspaceId, CurrentUser.id(jwt), request));
     }
 
+    /**
+     * 删除工作区并级联软删除其下资源
+     * @param jwt
+     * @param workspaceId
+     * @return
+     */
     @DeleteMapping("/{workspaceId}")
     public ResponseEntity<Void> delete(@AuthenticationPrincipal Jwt jwt, @PathVariable Long workspaceId) {
         workspaceService.delete(workspaceId, CurrentUser.id(jwt));
         return ResponseEntity.noContent().build();
     }
 
+    /**
+     * 转让工作区所有权
+     * @param jwt
+     * @param workspaceId
+     * @param request
+     * @return
+     */
     @PostMapping("/{workspaceId}/transfer-ownership")
     public ApiResponse<WorkspaceDto> transferOwnership(@AuthenticationPrincipal Jwt jwt,
                                                        @PathVariable Long workspaceId,

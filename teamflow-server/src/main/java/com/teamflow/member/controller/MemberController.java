@@ -30,11 +30,25 @@ public class MemberController {
         this.memberService = memberService;
     }
 
+    /**
+     * 查询工作区成员列表
+     * @param jwt
+     * @param workspaceId
+     * @return
+     */
     @GetMapping
     public ApiResponse<List<MemberDto>> list(@AuthenticationPrincipal Jwt jwt, @PathVariable Long workspaceId) {
         return ApiResponse.success(memberService.list(workspaceId, CurrentUser.id(jwt)));
     }
 
+    /**
+     * 修改工作区成员角色
+     * @param jwt
+     * @param workspaceId
+     * @param userId
+     * @param request
+     * @return
+     */
     @PatchMapping("/{userId}")
     public ApiResponse<MemberDto> changeRole(@AuthenticationPrincipal Jwt jwt, @PathVariable Long workspaceId,
                                              @PathVariable Long userId,
@@ -42,6 +56,13 @@ public class MemberController {
         return ApiResponse.success(memberService.changeRole(workspaceId, CurrentUser.id(jwt), userId, request.role()));
     }
 
+    /**
+     * 移除工作区成员
+     * @param jwt
+     * @param workspaceId
+     * @param userId
+     * @return
+     */
     @DeleteMapping("/{userId}")
     public ResponseEntity<Void> remove(@AuthenticationPrincipal Jwt jwt, @PathVariable Long workspaceId,
                                        @PathVariable Long userId) {

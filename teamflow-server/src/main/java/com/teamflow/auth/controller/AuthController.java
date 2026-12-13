@@ -52,6 +52,12 @@ public class AuthController {
         this.rateLimitService = rateLimitService;
     }
 
+    /**
+     * 注册新用户
+     * @param request
+     * @param servletRequest
+     * @return
+     */
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<UserProfileDto> register(@Valid @RequestBody RegisterRequest request,
@@ -60,6 +66,12 @@ public class AuthController {
         return ApiResponse.success(authService.register(request));
     }
 
+    /**
+     * 登录并签发 Access Token，同时通过 Cookie 下发 Refresh Token
+     * @param request
+     * @param servletRequest
+     * @return
+     */
     @PostMapping("/login")
     public ResponseEntity<ApiResponse<AuthResponse>> login(@Valid @RequestBody LoginRequest request,
                                                            HttpServletRequest servletRequest) {
@@ -69,6 +81,12 @@ public class AuthController {
         return withRefreshCookie(result);
     }
 
+    /**
+     * 使用 Refresh Cookie 轮换令牌并签发新的 Access Token
+     * @param refreshToken
+     * @param servletRequest
+     * @return
+     */
     @PostMapping("/refresh")
     public ResponseEntity<ApiResponse<AuthResponse>> refresh(
             @CookieValue(name = "${app.cookie.refresh-name:tf_refresh}", required = false) String refreshToken,
@@ -83,6 +101,11 @@ public class AuthController {
         return withRefreshCookie(result);
     }
 
+    /**
+     * 登出并撤销当前刷新令牌，清理 Refresh Cookie
+     * @param refreshToken
+     * @return
+     */
     @PostMapping("/logout")
     public ResponseEntity<Void> logout(
             @CookieValue(name = "${app.cookie.refresh-name:tf_refresh}", required = false) String refreshToken) {
@@ -92,6 +115,11 @@ public class AuthController {
                 .build();
     }
 
+    /**
+     * 获取 CSRF Token，供 refresh 与 logout 使用
+     * @param servletRequest
+     * @return
+     */
     @GetMapping("/csrf")
     public ApiResponse<CsrfTokenResponse> csrf(jakarta.servlet.http.HttpServletRequest servletRequest) {
         CsrfToken csrfToken = (CsrfToken) servletRequest.getAttribute(CsrfToken.class.getName());

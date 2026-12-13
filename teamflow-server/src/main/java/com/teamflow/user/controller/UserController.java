@@ -33,22 +33,50 @@ public class UserController {
         this.userService = userService;
     }
 
+    /**
+     * 查询当前登录用户资料
+     * @param jwt
+     * @return
+     */
     @GetMapping("/me")
     public ApiResponse<UserProfileDto> me(@AuthenticationPrincipal Jwt jwt) {
         return ApiResponse.success(userService.profile(CurrentUser.id(jwt)));
     }
 
+    /**
+     * 修改当前登录用户资料
+     * @param jwt
+     * @param request
+     * @return
+     */
     @PatchMapping("/me")
     public ApiResponse<UserProfileDto> updateMe(@AuthenticationPrincipal Jwt jwt,
                                                 @Valid @RequestBody UpdateProfileRequest request) {
         return ApiResponse.success(userService.updateProfile(CurrentUser.id(jwt), request));
     }
 
+    /**
+     * 查询当前用户的有效登录会话
+     * @param jwt
+     * @return
+     */
     @GetMapping("/sessions")
     public ApiResponse<List<SessionDto>> sessions(@AuthenticationPrincipal Jwt jwt) {
         return ApiResponse.success(userService.activeSessions(CurrentUser.id(jwt)));
     }
 
+    /**
+     *
+     * @param jwt
+     * @param sessionId
+     * @return
+     */
+    /**
+     * 撤销当前用户的指定会话
+     * @param jwt
+     * @param sessionId
+     * @return
+     */
     @DeleteMapping("/sessions/{sessionId}")
     public ResponseEntity<Void> revokeSession(@AuthenticationPrincipal Jwt jwt,
                                               @PathVariable Long sessionId) {

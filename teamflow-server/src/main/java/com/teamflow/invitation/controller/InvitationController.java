@@ -33,6 +33,13 @@ public class InvitationController {
         this.invitationService = invitationService;
     }
 
+    /**
+     * 创建成员邀请，返回一次性邀请令牌
+     * @param jwt
+     * @param workspaceId
+     * @param request
+     * @return
+     */
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<InvitationCreatedDto> create(@AuthenticationPrincipal Jwt jwt,
@@ -41,11 +48,24 @@ public class InvitationController {
         return ApiResponse.success(invitationService.create(workspaceId, CurrentUser.id(jwt), request));
     }
 
+    /**
+     * 查询工作区待处理邀请
+     * @param jwt
+     * @param workspaceId
+     * @return
+     */
     @GetMapping
     public ApiResponse<List<InvitationDto>> list(@AuthenticationPrincipal Jwt jwt, @PathVariable Long workspaceId) {
         return ApiResponse.success(invitationService.list(workspaceId, CurrentUser.id(jwt)));
     }
 
+    /**
+     * 撤销工作区邀请
+     * @param jwt
+     * @param workspaceId
+     * @param invitationId
+     * @return
+     */
     @DeleteMapping("/{invitationId}")
     public ResponseEntity<Void> revoke(@AuthenticationPrincipal Jwt jwt, @PathVariable Long workspaceId,
                                        @PathVariable Long invitationId) {
