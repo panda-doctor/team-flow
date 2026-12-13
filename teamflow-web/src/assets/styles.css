@@ -1,0 +1,72 @@
+:root {
+  --tf-bg: #f5f7fa;
+  --tf-surface: #ffffff;
+  --tf-text: #1f2d3d;
+  --tf-muted: #6b7a8c;
+  --tf-primary: #2f6fed;
+  --tf-border: #e3e8ef;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--tf-bg);
+  color: var(--tf-text);
+  font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+.app-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-header {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 16px 32px;
+  background: var(--tf-surface);
+  border-bottom: 1px solid var(--tf-border);
+}
+
+.brand {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--tf-primary);
+  text-decoration: none;
+}
+
+.tagline {
+  color: var(--tf-muted);
+  font-size: 13px;
+}
+
+.app-main {
+  flex: 1;
+  padding: 32px;
+  display: flex;
+  justify-content: center;
+}
+
+.card {
+  width: 100%;
+  max-width: 420px;
+  background: var(--tf-surface);
+  border: 1px solid var(--tf-border);
+  border-radius: 12px;
+  padding: 28px;
+}
+
+.page {
+  width: 100%;
+  max-width: 960px;
+}
+
+.page h1 {
+  margin-top: 0;
+  font-size: 22px;
+}

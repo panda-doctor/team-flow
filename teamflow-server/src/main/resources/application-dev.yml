@@ -1,0 +1,9 @@
+logging:
+  level:
+    com.teamflow: DEBUG
+    org.springframework.jdbc.core: DEBUG
+
+management:
+  endpoint:
+    health:
+      show-details: always
