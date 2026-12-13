@@ -31,3 +31,6 @@ test-results/
 # Runtime
 logs/
 *.pid
+
+#docs
+TeamFlow 42 天逐日开发实施计划.md
