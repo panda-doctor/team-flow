@@ -46,7 +46,9 @@ npm ci
 npm run dev                     # http://localhost:5173，/api 与 /ws 代理到 8080
 ```
 
-国内网络首次安装较慢时可用 `npm install --registry=https://registry.npmmirror.com`（lockfile 仍记录官方源地址）。
+国内网络首次安装较慢时可用 `npm install --registry=https://registry.npmmirror.com`。当前 `package-lock.json`
+记录的是 npmmirror 源；若 CI 网络无法访问该镜像，可用
+`npm install --package-lock-only --registry=https://registry.npmjs.org` 重新生成 lockfile。
 
 默认连接（可用环境变量覆盖）：`DB_HOST/DB_PORT/DB_NAME/DB_USERNAME/DB_PASSWORD`、
 `REDIS_HOST/REDIS_PORT/REDIS_PASSWORD`。
