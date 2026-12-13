@@ -146,7 +146,7 @@
 
 **阶段验收证据（2026-12-13）：**
 
-- 后端 `./mvnw verify`：67 个测试通过，其中 2 个 Testcontainers 集成测试在 CI 真实执行（0 skipped）。
+- 后端 `./mvnw verify`：68 个测试通过，其中 3 个 Testcontainers 集成测试在 CI 真实执行（0 skipped）。
 - 前端 `npm run lint`、`npm run typecheck`、`npm run test:unit`（5 个用例）、`npm run build` 全部通过。
 - 本地真实环境端到端：认证 21 项、工作区与 RBAC 28 项，全部通过。
 - CI：GitHub Actions 后端与前端 Job 均通过。
@@ -264,7 +264,7 @@
 
 **第一周阶段门禁：** 后端和前端可运行；用户认证、会话刷新、工作区创建与租户边界有自动化测试。未达到门禁，不进入项目任务模块开发。
 
-**门禁结论：✅ 已达成（2026-12-13）**。自动化测试已入库并由 CI 执行（65 个本地可执行测试 + 2 个 Testcontainers 集成测试）。
+**门禁结论：✅ 已达成（2026-12-13）**。自动化测试已入库并由 CI 执行（65 个本地可执行测试 + 3 个 Testcontainers 集成测试）。
 
 ---
 
