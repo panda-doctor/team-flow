@@ -113,3 +113,8 @@ export function canManage(role: WorkspaceRole | undefined): boolean {
 export function isOwner(role: WorkspaceRole | undefined): boolean {
   return role === 'OWNER'
 }
+
+/** 项目管理权限：OWNER / ADMIN / MANAGER；MEMBER 与 VIEWER 只读。 */
+export function canManageProjects(role: WorkspaceRole | undefined): boolean {
+  return role === 'OWNER' || role === 'ADMIN' || role === 'MANAGER'
+}

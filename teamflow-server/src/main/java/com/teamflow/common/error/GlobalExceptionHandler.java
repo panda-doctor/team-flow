@@ -7,6 +7,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -48,6 +49,13 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleUnreadableBody(HttpMessageNotReadableException ex) {
         return ResponseEntity.status(ErrorCode.VALIDATION_ERROR.httpStatus())
                 .body(ApiResponse.error(ErrorCode.VALIDATION_ERROR, "请求体格式错误"));
+    }
+
+    @ExceptionHandler(PessimisticLockingFailureException.class)
+    public ResponseEntity<ApiResponse<Void>> handleLockTimeout(PessimisticLockingFailureException ex) {
+        log.warn("Board lock timeout: {}", ex.getMessage());
+        return ResponseEntity.status(ErrorCode.BUSINESS_CONFLICT.httpStatus())
+                .body(ApiResponse.error(ErrorCode.BUSINESS_CONFLICT, "看板正在被其他操作修改，请稍后重试"));
     }
 
     @ExceptionHandler(Exception.class)

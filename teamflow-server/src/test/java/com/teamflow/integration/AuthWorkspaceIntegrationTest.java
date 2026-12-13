@@ -44,6 +44,9 @@ class AuthWorkspaceIntegrationTest {
         registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);
+        // 集成测试不依赖 Redis：指向不可达端口，限流组件按设计降级放行
+        registry.add("spring.data.redis.port", () -> 1);
+        registry.add("spring.data.redis.password", () -> "");
     }
 
     @Value("${local.server.port}")
@@ -160,6 +163,75 @@ class AuthWorkspaceIntegrationTest {
         assertEquals(401, send(client, "POST", "/api/auth/refresh", "{}", null, csrfToken).status());
     }
 
+    @Test
+    void projectAndBoardFlowEnforcesRules() throws Exception {
+        Account alice = registerAndLogin("it-proj");
+        Account bob = registerAndLogin("it-proj-b");
+
+        HttpResult workspace = send(alice.client(), "POST", "/api/workspaces",
+                "{\"name\":\"IT Project\"}", alice.token(), null);
+        assertEquals(201, workspace.status());
+        long workspaceId = jsonLong(workspace.body(), "$.data.id");
+
+        HttpResult invitation = send(alice.client(), "POST",
+                "/api/workspaces/" + workspaceId + "/invitations",
+                "{\"email\":\"%s\",\"role\":\"MEMBER\"}".formatted(bob.email()), alice.token(), null);
+        String inviteToken = json(invitation.body(), "$.data.token");
+        assertEquals(200, send(bob.client(), "POST", "/api/invitations/" + inviteToken + "/accept",
+                "{}", bob.token(), null).status());
+
+        HttpResult project = send(alice.client(), "POST", "/api/workspaces/" + workspaceId + "/projects",
+                "{\"name\":\"Website\"}", alice.token(), null);
+        assertEquals(201, project.status());
+        long projectId = jsonLong(project.body(), "$.data.id");
+
+        // 项目管理需要 MANAGER，MEMBER 只读
+        assertEquals(403, send(bob.client(), "POST", "/api/workspaces/" + workspaceId + "/projects",
+                "{\"name\":\"Hacked\"}", bob.token(), null).status());
+
+        // MEMBER 可以创建任务
+        HttpResult task = send(bob.client(), "POST",
+                "/api/workspaces/" + workspaceId + "/projects/" + projectId + "/tasks",
+                "{\"title\":\"Task one\",\"priority\":\"HIGH\"}", bob.token(), null);
+        assertEquals(201, task.status());
+        long taskId = jsonLong(task.body(), "$.data.id");
+        long version = jsonLong(task.body(), "$.data.version");
+
+        HttpResult moved = send(bob.client(), "PATCH",
+                "/api/workspaces/" + workspaceId + "/tasks/" + taskId + "/move",
+                "{\"targetStatus\":\"IN_PROGRESS\",\"targetPosition\":1024,\"version\":%d}".formatted(version),
+                bob.token(), null);
+        assertEquals(200, moved.status());
+        long newVersion = jsonLong(moved.body(), "$.data.version");
+
+        // 旧版本写入 409；非法状态转换 409
+        assertEquals(409, send(bob.client(), "PATCH",
+                "/api/workspaces/" + workspaceId + "/tasks/" + taskId + "/move",
+                "{\"targetStatus\":\"DONE\",\"targetPosition\":1024,\"version\":%d}".formatted(version),
+                bob.token(), null).status());
+        assertEquals(409, send(bob.client(), "PATCH",
+                "/api/workspaces/" + workspaceId + "/tasks/" + taskId + "/move",
+                "{\"targetStatus\":\"CANCELLED\",\"targetPosition\":1024,\"version\":%d}".formatted(newVersion),
+                bob.token(), null).status());
+
+        HttpResult history = send(bob.client(), "GET",
+                "/api/workspaces/" + workspaceId + "/tasks/" + taskId + "/history", null, bob.token(), null);
+        assertEquals(200, history.status());
+        assertEquals(1, jsonListSize(history.body(), "$.data"));
+
+        // 归档后禁止新建任务；删除项目后任务不可见
+        assertEquals(200, send(alice.client(), "PUT",
+                "/api/workspaces/" + workspaceId + "/projects/" + projectId,
+                "{\"name\":\"Website\",\"status\":\"ARCHIVED\"}", alice.token(), null).status());
+        assertEquals(409, send(bob.client(), "POST",
+                "/api/workspaces/" + workspaceId + "/projects/" + projectId + "/tasks",
+                "{\"title\":\"Blocked\"}", bob.token(), null).status());
+        assertEquals(204, send(alice.client(), "DELETE",
+                "/api/workspaces/" + workspaceId + "/projects/" + projectId, null, alice.token(), null).status());
+        assertEquals(404, send(bob.client(), "GET",
+                "/api/workspaces/" + workspaceId + "/tasks/" + taskId, null, bob.token(), null).status());
+    }
+
     private Account registerAndLogin(String prefix) throws Exception {
         String email = uniqueEmail(prefix);
         HttpClient client = newClient();
@@ -231,6 +303,11 @@ class AuthWorkspaceIntegrationTest {
     private static long jsonLong(String body, String path) {
         Number value = JsonPath.read(body, path);
         return value.longValue();
+    }
+
+    private static int jsonListSize(String body, String path) {
+        List<?> values = JsonPath.read(body, path);
+        return values.size();
     }
 
     private static String uniqueEmail(String prefix) {

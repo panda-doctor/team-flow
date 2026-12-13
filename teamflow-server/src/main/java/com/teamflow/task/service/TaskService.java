@@ -1,0 +1,258 @@
+package com.teamflow.task.service;
+
+import com.teamflow.common.api.PageResponse;
+import com.teamflow.common.error.BusinessException;
+import com.teamflow.common.error.ErrorCode;
+import com.teamflow.common.paging.PageQuery;
+import com.teamflow.common.paging.SortWhitelist;
+import com.teamflow.domain.enums.ProjectStatus;
+import com.teamflow.domain.enums.TaskPriority;
+import com.teamflow.domain.enums.TaskStatus;
+import com.teamflow.domain.enums.WorkspaceRole;
+import com.teamflow.domain.task.TaskStateMachine;
+import com.teamflow.member.mapper.WorkspaceMemberMapper;
+import com.teamflow.project.entity.ProjectEntity;
+import com.teamflow.project.mapper.ProjectMapper;
+import com.teamflow.task.dto.CreateTaskRequest;
+import com.teamflow.task.dto.MoveTaskRequest;
+import com.teamflow.task.dto.TaskDto;
+import com.teamflow.task.dto.TaskHistoryDto;
+import com.teamflow.task.dto.UpdateTaskRequest;
+import com.teamflow.task.entity.TaskEntity;
+import com.teamflow.task.entity.TaskHistoryEntity;
+import com.teamflow.task.mapper.ColumnTask;
+import com.teamflow.task.mapper.TaskHistoryMapper;
+import com.teamflow.task.mapper.TaskMapper;
+import com.teamflow.workspace.security.WorkspaceAccess;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 任务用例：状态只能通过状态机变更，写操作使用乐观锁；
+ * 看板列内重排使用 PostgreSQL 事务级 advisory lock 串行化（ADR-009）。
+ */
+@Service
+public class TaskService {
+
+    private static final Map<String, String> SORTABLE = Map.of(
+            "position", "position",
+            "createdAt", "created_at",
+            "updatedAt", "updated_at",
+            "dueDate", "due_date",
+            "priority", "priority",
+            "status", "status");
+
+    private final TaskMapper taskMapper;
+    private final TaskHistoryMapper historyMapper;
+    private final ProjectMapper projectMapper;
+    private final WorkspaceMemberMapper memberMapper;
+    private final WorkspaceAccess access;
+
+    public TaskService(TaskMapper taskMapper, TaskHistoryMapper historyMapper, ProjectMapper projectMapper,
+                       WorkspaceMemberMapper memberMapper, WorkspaceAccess access) {
+        this.taskMapper = taskMapper;
+        this.historyMapper = historyMapper;
+        this.projectMapper = projectMapper;
+        this.memberMapper = memberMapper;
+        this.access = access;
+    }
+
+    public PageResponse<TaskDto> list(Long workspaceId, Long projectId, Long userId, PageQuery page,
+                                      TaskStatus status, TaskPriority priority, Long assigneeId) {
+        access.requireMember(workspaceId, userId);
+        requireProject(workspaceId, projectId);
+        String orderBy = SortWhitelist.resolve(page.sort(), SORTABLE, "position ASC, id ASC");
+        String statusValue = status == null ? null : status.name();
+        String priorityValue = priority == null ? null : priority.name();
+        long total = taskMapper.count(workspaceId, projectId, statusValue, priorityValue, assigneeId);
+        List<TaskDto> items = taskMapper.findPage(workspaceId, projectId, statusValue, priorityValue,
+                        assigneeId, orderBy, page.size(), page.offset()).stream()
+                .map(TaskDto::from)
+                .toList();
+        return PageResponse.of(items, page.page(), page.size(), total);
+    }
+
+    public TaskDto get(Long workspaceId, Long taskId, Long userId) {
+        access.requireMember(workspaceId, userId);
+        return TaskDto.from(requireTask(workspaceId, taskId));
+    }
+
+    @Transactional
+    public TaskDto create(Long workspaceId, Long projectId, Long userId, CreateTaskRequest request) {
+        access.requireAtLeast(workspaceId, userId, WorkspaceRole.MEMBER);
+        ProjectEntity project = requireProject(workspaceId, projectId);
+        requireActiveProject(project);
+        requireAssignee(workspaceId, request.assigneeId());
+
+        taskMapper.setLockTimeout();
+        taskMapper.lockBoard(boardKey(workspaceId, projectId, TaskStatus.TODO.name()));
+        Long maxPosition = taskMapper.maxPosition(workspaceId, projectId, TaskStatus.TODO.name());
+
+        TaskEntity task = new TaskEntity();
+        task.setWorkspaceId(workspaceId);
+        task.setProjectId(projectId);
+        task.setTitle(request.title().trim());
+        task.setDescription(request.description());
+        task.setStatus(TaskStatus.TODO.name());
+        task.setPriority((request.priority() == null ? TaskPriority.MEDIUM : request.priority()).name());
+        task.setAssigneeId(request.assigneeId());
+        task.setDueDate(request.dueDate());
+        task.setPosition((maxPosition == null ? 0L : maxPosition) + 1024L);
+        task.setCreatedBy(userId);
+        taskMapper.insert(task);
+        return TaskDto.from(requireTask(workspaceId, task.getId()));
+    }
+
+    @Transactional
+    public TaskDto update(Long workspaceId, Long taskId, Long userId, UpdateTaskRequest request) {
+        access.requireAtLeast(workspaceId, userId, WorkspaceRole.MEMBER);
+        TaskEntity task = requireTask(workspaceId, taskId);
+        requireActiveProject(requireProject(workspaceId, task.getProjectId()));
+        requireAssignee(workspaceId, request.assigneeId());
+
+        int rows = taskMapper.updateFields(workspaceId, taskId, request.version(), request.title().trim(),
+                request.description(),
+                (request.priority() == null ? TaskPriority.MEDIUM : request.priority()).name(),
+                request.assigneeId(), request.dueDate());
+        if (rows == 0) {
+            throwVersionConflictOrNotFound(workspaceId, taskId);
+        }
+        return TaskDto.from(requireTask(workspaceId, taskId));
+    }
+
+    @Transactional
+    public void delete(Long workspaceId, Long taskId, Long userId) {
+        access.requireAtLeast(workspaceId, userId, WorkspaceRole.MANAGER);
+        requireTask(workspaceId, taskId);
+        taskMapper.softDelete(workspaceId, taskId);
+    }
+
+    public List<TaskHistoryDto> history(Long workspaceId, Long taskId, Long userId) {
+        access.requireMember(workspaceId, userId);
+        requireTask(workspaceId, taskId);
+        return historyMapper.findByTask(workspaceId, taskId).stream().map(TaskHistoryDto::from).toList();
+    }
+
+    @Transactional
+    public TaskDto move(Long workspaceId, Long taskId, Long userId, MoveTaskRequest request) {
+        access.requireAtLeast(workspaceId, userId, WorkspaceRole.MEMBER);
+        TaskEntity task = requireTask(workspaceId, taskId);
+        requireActiveProject(requireProject(workspaceId, task.getProjectId()));
+
+        TaskStatus currentStatus = TaskStatus.valueOf(task.getStatus());
+        TaskStatus targetStatus = request.targetStatus();
+        boolean statusChanged = currentStatus != targetStatus;
+        if (statusChanged) {
+            TaskStateMachine.requireTransition(currentStatus, targetStatus);
+        }
+
+        List<String> lockKeys = new ArrayList<>();
+        lockKeys.add(boardKey(workspaceId, task.getProjectId(), targetStatus.name()));
+        if (statusChanged) {
+            lockKeys.add(boardKey(workspaceId, task.getProjectId(), currentStatus.name()));
+        }
+        Collections.sort(lockKeys);
+        taskMapper.setLockTimeout();
+        for (String key : lockKeys) {
+            taskMapper.lockBoard(key);
+        }
+
+        long position = computePosition(workspaceId, task.getProjectId(), targetStatus.name(),
+                request.targetPosition(), taskId);
+        int rows = taskMapper.move(workspaceId, taskId, request.version(), targetStatus.name(), position);
+        if (rows == 0) {
+            throwVersionConflictOrNotFound(workspaceId, taskId);
+        }
+        if (statusChanged) {
+            TaskHistoryEntity history = new TaskHistoryEntity();
+            history.setWorkspaceId(workspaceId);
+            history.setTaskId(taskId);
+            history.setOperatorId(userId);
+            history.setOldStatus(currentStatus.name());
+            history.setNewStatus(targetStatus.name());
+            historyMapper.insert(history);
+        }
+        return TaskDto.from(requireTask(workspaceId, taskId));
+    }
+
+    /**
+     * 计算目标列中的新 position：取目标位置前后相邻任务的中间值；
+     * 间隔不足时在同一把锁内按 1024 步长重排该列后重试。
+     */
+    private long computePosition(Long workspaceId, Long projectId, String status, long targetPosition, Long excludeId) {
+        for (int attempt = 0; attempt < 3; attempt++) {
+            List<ColumnTask> column = taskMapper.findColumn(workspaceId, projectId, status, excludeId);
+            if (column.isEmpty()) {
+                return 1024L;
+            }
+            int index = 0;
+            while (index < column.size() && column.get(index).getPosition() < targetPosition) {
+                index++;
+            }
+            if (index >= column.size()) {
+                return column.get(column.size() - 1).getPosition() + 1024L;
+            }
+            if (index == 0) {
+                long first = column.get(0).getPosition();
+                if (first > 1) {
+                    return first / 2;
+                }
+                reindex(workspaceId, column);
+                continue;
+            }
+            long previous = column.get(index - 1).getPosition();
+            long next = column.get(index).getPosition();
+            if (next - previous > 1) {
+                return previous + (next - previous) / 2;
+            }
+            reindex(workspaceId, column);
+        }
+        List<ColumnTask> column = taskMapper.findColumn(workspaceId, projectId, status, excludeId);
+        return column.isEmpty() ? 1024L : column.get(column.size() - 1).getPosition() + 1024L;
+    }
+
+    private void reindex(Long workspaceId, List<ColumnTask> column) {
+        long position = 1024L;
+        for (ColumnTask item : column) {
+            taskMapper.updatePosition(workspaceId, item.getId(), position);
+            position += 1024L;
+        }
+    }
+
+    private void throwVersionConflictOrNotFound(Long workspaceId, Long taskId) {
+        taskMapper.findActive(workspaceId, taskId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "任务不存在"));
+        throw new BusinessException(ErrorCode.OPTIMISTIC_LOCK_CONFLICT, "任务已被其他人修改，请刷新后重试");
+    }
+
+    private TaskEntity requireTask(Long workspaceId, Long taskId) {
+        return taskMapper.findActive(workspaceId, taskId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "任务不存在"));
+    }
+
+    private ProjectEntity requireProject(Long workspaceId, Long projectId) {
+        return projectMapper.findActive(workspaceId, projectId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "项目不存在"));
+    }
+
+    private void requireActiveProject(ProjectEntity project) {
+        if (ProjectStatus.ARCHIVED.name().equals(project.getStatus())) {
+            throw new BusinessException(ErrorCode.BUSINESS_CONFLICT, "项目已归档，不能修改任务");
+        }
+    }
+
+    private void requireAssignee(Long workspaceId, Long assigneeId) {
+        if (assigneeId != null && memberMapper.findActive(workspaceId, assigneeId).isEmpty()) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "负责人不是工作区成员");
+        }
+    }
+
+    private static String boardKey(Long workspaceId, Long projectId, String status) {
+        return "board:" + workspaceId + ":" + projectId + ":" + status;
+    }
+}

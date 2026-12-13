@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.teamflow.project.mapper.ProjectMapper">
+
+    <resultMap id="projectMap" type="com.teamflow.project.entity.ProjectEntity">
+        <id property="id" column="id"/>
+        <result property="workspaceId" column="workspace_id"/>
+        <result property="name" column="name"/>
+        <result property="description" column="description"/>
+        <result property="status" column="status"/>
+        <result property="ownerId" column="owner_id"/>
+        <result property="createdBy" column="created_by"/>
+        <result property="deletedAt" column="deleted_at"/>
+        <result property="createdAt" column="created_at"/>
+        <result property="updatedAt" column="updated_at"/>
+    </resultMap>
+
+    <sql id="columns">
+        id, workspace_id, name, description, status, owner_id, created_by,
+        deleted_at, created_at, updated_at
+    </sql>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO projects (workspace_id, name, description, status, owner_id, created_by)
+        VALUES (#{workspaceId}, #{name}, #{description}, #{status}, #{ownerId}, #{createdBy})
+    </insert>
+
+    <select id="findActive" resultMap="projectMap">
+        SELECT <include refid="columns"/> FROM projects
+        WHERE workspace_id = #{workspaceId} AND id = #{id} AND deleted_at IS NULL
+    </select>
+
+    <select id="findPage" resultMap="projectMap">
+        SELECT <include refid="columns"/> FROM projects
+        WHERE workspace_id = #{workspaceId} AND deleted_at IS NULL
+        <if test="status != null and status != ''">
+            AND status = #{status}
+        </if>
+        ORDER BY ${orderBy}
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="count" resultType="long">
+        SELECT count(*) FROM projects
+        WHERE workspace_id = #{workspaceId} AND deleted_at IS NULL
+        <if test="status != null and status != ''">
+            AND status = #{status}
+        </if>
+    </select>
+
+    <update id="update">
+        UPDATE projects
+        SET name = #{name}, description = #{description}, status = #{status}, updated_at = now()
+        WHERE workspace_id = #{workspaceId} AND id = #{id} AND deleted_at IS NULL
+    </update>
+
+    <update id="softDelete">
+        UPDATE projects SET deleted_at = now(), updated_at = now()
+        WHERE workspace_id = #{workspaceId} AND id = #{id} AND deleted_at IS NULL
+    </update>
+
+    <update id="softDeleteTasks">
+        UPDATE tasks SET deleted_at = now()
+        WHERE workspace_id = #{workspaceId} AND project_id = #{projectId} AND deleted_at IS NULL
+    </update>
+</mapper>

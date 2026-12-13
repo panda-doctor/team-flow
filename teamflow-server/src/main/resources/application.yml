@@ -11,8 +11,8 @@ spring:
   datasource:
     # 默认 127.0.0.1：Windows + WSL mirrored 网络下 localhost 可能先解析到 ::1 导致连接被拒
     url: jdbc:postgresql://${DB_HOST:127.0.0.1}:${DB_PORT:5432}/${DB_NAME:devdb}
-    username: ${DB_USERNAME:dev}
-    password: ${DB_PASSWORD:dev}
+    username: root
+    password: 123456
     hikari:
       maximum-pool-size: ${DB_POOL_SIZE:10}
       minimum-idle: 2

@@ -189,6 +189,7 @@ onMounted(load)
         </p>
       </div>
       <div class="actions">
+        <el-button @click="router.push({ name: 'projects', params: { workspaceId: workspaceId } })">项目</el-button>
         <el-button v-if="manageable" type="primary" @click="inviteVisible = true">邀请成员</el-button>
         <el-button v-if="owner" type="danger" plain @click="onDelete">删除工作区</el-button>
       </div>

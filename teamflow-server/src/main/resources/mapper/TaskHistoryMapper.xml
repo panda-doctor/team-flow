@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.teamflow.task.mapper.TaskHistoryMapper">
+
+    <resultMap id="historyMap" type="com.teamflow.task.entity.TaskHistoryEntity">
+        <id property="id" column="id"/>
+        <result property="workspaceId" column="workspace_id"/>
+        <result property="taskId" column="task_id"/>
+        <result property="operatorId" column="operator_id"/>
+        <result property="oldStatus" column="old_status"/>
+        <result property="newStatus" column="new_status"/>
+        <result property="remark" column="remark"/>
+        <result property="createdAt" column="created_at"/>
+    </resultMap>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO task_history (workspace_id, task_id, operator_id, old_status, new_status, remark)
+        VALUES (#{workspaceId}, #{taskId}, #{operatorId}, #{oldStatus}, #{newStatus}, #{remark})
+    </insert>
+
+    <select id="findByTask" resultMap="historyMap">
+        SELECT id, workspace_id, task_id, operator_id, old_status, new_status, remark, created_at
+        FROM task_history
+        WHERE workspace_id = #{workspaceId} AND task_id = #{taskId}
+        ORDER BY created_at DESC, id DESC
+    </select>
+</mapper>
