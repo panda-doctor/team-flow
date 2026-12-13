@@ -21,6 +21,7 @@ import java.time.Duration;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+/** 验证 JWT 的签发与校验：签名、签发方、过期与篡改都必须被拒绝。 */
 class AccessTokenServiceTest {
 
     private static final String SECRET = "0123456789012345678901234567890123456789";

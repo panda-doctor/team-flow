@@ -1,3 +1,4 @@
+/** 路由表与登录守卫；首次导航会先尝试用 Refresh Cookie 恢复会话。 */
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 

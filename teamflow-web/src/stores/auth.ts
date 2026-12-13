@@ -1,3 +1,4 @@
+/** 认证状态：Access Token 与当前用户仅存内存，登出或刷新失败即清空。 */
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { http, setAccessToken } from '@/api/http'

@@ -1,3 +1,4 @@
+// ESLint 扁平配置：JS 推荐规则 + TypeScript + Vue 推荐规则。
 import js from '@eslint/js'
 import pluginVue from 'eslint-plugin-vue'
 import tseslint from 'typescript-eslint'

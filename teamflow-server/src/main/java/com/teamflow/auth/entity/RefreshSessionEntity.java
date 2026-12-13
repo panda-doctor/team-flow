@@ -3,6 +3,7 @@ package com.teamflow.auth.entity;
 import java.time.Instant;
 import java.util.UUID;
 
+/** refresh_sessions 表映射：一次刷新令牌对应一行，轮换时新增行并撤销旧行。 */
 public class RefreshSessionEntity {
 
     private Long id;

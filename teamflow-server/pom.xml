@@ -4,6 +4,8 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
+    <!-- Spring Boot 父 POM：统一依赖版本（Spring Framework 7.0.11 / Security 7.1.3 /
+         Jackson 3.1.8 / Flyway 12.4.0 / Testcontainers 2.0.5 等），子模块不再手写 Spring 版本 -->
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
@@ -18,80 +20,99 @@
     <description>TeamFlow multi-tenant collaboration backend</description>
 
     <properties>
+        <!-- 编译与运行基线；Boot 4 要求 Java 17+，本项目固定 21 -->
         <java.version>21</java.version>
+        <!-- 不在 Boot BOM 中，需显式锁定；对应 MyBatis Core 3.5.19 / mybatis-spring 4.1.0 -->
         <mybatis-spring-boot.version>4.1.0</mybatis-spring-boot.version>
+        <!-- 不在 Boot BOM 中，需显式锁定；3.x 线适配 Boot 4 -->
         <springdoc.version>3.3.0</springdoc.version>
     </properties>
 
     <dependencies>
+        <!-- Web MVC：Boot 4 已用 spring-boot-starter-webmvc 取代旧的 spring-boot-starter-web -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-webmvc</artifactId>
         </dependency>
+        <!-- Jakarta Bean Validation：DTO 上的 @NotBlank/@Email/@Size 等约束依赖它 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-validation</artifactId>
         </dependency>
+        <!-- Spring Security：过滤器链、BCryptPasswordEncoder、CSRF 防护 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-security</artifactId>
         </dependency>
+        <!-- JWT 资源服务器：Bearer Token 解析与 HS256 校验（配合 JwtConfig 中的 Encoder/Decoder） -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
         </dependency>
+        <!-- Redis：登录限流计数、后续的权限缓存与短期状态 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-data-redis</artifactId>
         </dependency>
+        <!-- WebSocket + STOMP：实时事件推送（/ws 端点、/topic 与 /queue 目的地） -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-websocket</artifactId>
         </dependency>
+        <!-- Actuator：健康检查（liveness/readiness）与基础指标 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
+        <!-- Flyway：数据库结构只能通过迁移变更（db/migration/V*__*.sql） -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-flyway</artifactId>
         </dependency>
+        <!-- Flyway 的 PostgreSQL 方言模块，Flyway 10+ 拆分为独立依赖 -->
         <dependency>
             <groupId>org.flywaydb</groupId>
             <artifactId>flyway-database-postgresql</artifactId>
         </dependency>
+        <!-- PostgreSQL JDBC 驱动：仅运行期需要，版本由 BOM 管理（42.7.14） -->
         <dependency>
             <groupId>org.postgresql</groupId>
             <artifactId>postgresql</artifactId>
             <scope>runtime</scope>
         </dependency>
 
+        <!-- MyBatis：SQL 与映射管理，控制器不得直接调用 Mapper -->
         <dependency>
             <groupId>org.mybatis.spring.boot</groupId>
             <artifactId>mybatis-spring-boot-starter</artifactId>
             <version>${mybatis-spring-boot.version}</version>
         </dependency>
+        <!-- Springdoc：OpenAPI 文档与 Swagger UI（/v3/api-docs、/swagger-ui.html） -->
         <dependency>
             <groupId>org.springdoc</groupId>
             <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
             <version>${springdoc.version}</version>
         </dependency>
 
+        <!-- JUnit 5 + Mockito + MockMvc：单元测试与控制器切片测试 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- 安全测试支持：@WithMockUser、CSRF 测试辅助 -->
         <dependency>
             <groupId>org.springframework.security</groupId>
             <artifactId>spring-security-test</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- Testcontainers 2.x：集成测试使用真实 PostgreSQL 容器，坐标带 testcontainers- 前缀 -->
         <dependency>
             <groupId>org.testcontainers</groupId>
             <artifactId>testcontainers-postgresql</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- Testcontainers 的 JUnit 5 集成（@Testcontainers / @Container） -->
         <dependency>
             <groupId>org.testcontainers</groupId>
             <artifactId>testcontainers-junit-jupiter</artifactId>
@@ -101,6 +122,7 @@
 
     <build>
         <plugins>
+            <!-- 打包为可执行 fat jar（java -jar 直接启动），并生成 Docker 镜像所需的分层 -->
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>

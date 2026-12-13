@@ -26,6 +26,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
+/** 刷新令牌测试：过期、重放、并发消费与同族轮换。 */
 class RefreshTokenServiceTest {
 
     private static final JwtProperties PROPERTIES = new JwtProperties(

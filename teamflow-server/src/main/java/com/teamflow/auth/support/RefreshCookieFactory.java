@@ -5,6 +5,7 @@ import com.teamflow.config.JwtProperties;
 import org.springframework.http.ResponseCookie;
 import org.springframework.stereotype.Component;
 
+/** 构造 Refresh Cookie：HttpOnly + Path 限定到 /api/auth，Secure/SameSite 由配置决定。 */
 @Component
 public class RefreshCookieFactory {
 

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 登录页：成功后跳回 redirect 参数指向的地址，默认进入工作区列表。
 import { reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'

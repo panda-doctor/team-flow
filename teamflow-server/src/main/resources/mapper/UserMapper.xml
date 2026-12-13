@@ -21,10 +21,12 @@
         SELECT <include refid="columns"/> FROM users WHERE id = #{id}
     </select>
 
+    <!-- 邮箱在写入前已归一化为小写，因此这里用等值匹配即可 -->
     <select id="findByEmail" resultMap="userMap">
         SELECT <include refid="columns"/> FROM users WHERE email = #{email}
     </select>
 
+    <!-- 使用 GENERATED ALWAYS AS IDENTITY，回填自增主键到 id -->
     <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
         INSERT INTO users (email, password_hash, display_name, status)
         VALUES (#{email}, #{passwordHash}, #{displayName}, #{status})

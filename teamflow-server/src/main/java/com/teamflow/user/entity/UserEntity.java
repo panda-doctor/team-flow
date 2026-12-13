@@ -2,6 +2,7 @@ package com.teamflow.user.entity;
 
 import java.time.Instant;
 
+/** users 表映射；密码以 BCrypt 哈希存储在 passwordHash 字段。 */
 public class UserEntity {
 
     private Long id;

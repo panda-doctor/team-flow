@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 应用外壳：固定顶栏 + 路由出口。
 import { RouterLink, RouterView } from 'vue-router'
 </script>
 

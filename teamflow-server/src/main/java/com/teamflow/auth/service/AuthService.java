@@ -15,6 +15,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Locale;
 
+/**
+ * 认证用例编排：注册、登录、刷新、登出。
+ * 登录与刷新在事务内完成会话写入，刷新令牌的轮换细节由 {@link RefreshTokenService} 负责。
+ */
 @Service
 public class AuthService {
 

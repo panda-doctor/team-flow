@@ -1,4 +1,5 @@
 <script setup lang="ts">
+// 工作区列表的占位页；后续在 W1 的工作区模块中替换为真实列表。
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 

@@ -21,6 +21,7 @@
         user_agent, ip_address::text AS ip_address, created_at
     </sql>
 
+    <!-- ip_address 为 inet 类型：只写入合法字面量，否则留空，避免类型转换异常 -->
     <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
         INSERT INTO refresh_sessions (user_id, token_hash, token_family, expires_at, user_agent, ip_address)
         VALUES (#{userId}, #{tokenHash}, #{tokenFamily}, #{expiresAt}, #{userAgent},
@@ -40,6 +41,7 @@
         WHERE id = #{id} AND revoked_at IS NULL
     </update>
 
+    <!-- 重放检测命中时撤销整个令牌族，调用方需用独立事务提交 -->
     <update id="revokeFamily">
         UPDATE refresh_sessions
         SET revoked_at = now()

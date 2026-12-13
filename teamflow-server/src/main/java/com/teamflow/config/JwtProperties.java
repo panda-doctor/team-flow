@@ -6,6 +6,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 
+/** JWT 配置：密钥至少 32 字节，Access/Refresh 有效期分别以 access-ttl / refresh-ttl 配置。 */
 @ConfigurationProperties(prefix = "app.jwt")
 public record JwtProperties(
         @DefaultValue("teamflow") String issuer,

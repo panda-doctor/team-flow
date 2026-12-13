@@ -1,3 +1,4 @@
+/** 与后端 ApiResponse / PageResponse 对齐的接口类型定义。 */
 export interface ApiEnvelope<T> {
   code: string
   message: string

@@ -7,6 +7,7 @@ spring:
     name: teamflow-server
   profiles:
     default: dev
+  # 本地默认连接 WSL 中的 PostgreSQL；生产通过 DB_* 环境变量覆盖
   datasource:
     # 默认 127.0.0.1：Windows + WSL mirrored 网络下 localhost 可能先解析到 ::1 导致连接被拒
     url: jdbc:postgresql://${DB_HOST:127.0.0.1}:${DB_PORT:5432}/${DB_NAME:devdb}
@@ -17,19 +18,23 @@ spring:
       minimum-idle: 2
       connection-timeout: 5000
   flyway:
+    # 只执行 db/migration 下尚未应用的迁移，启动即校验结构
     enabled: true
     locations: classpath:db/migration
     baseline-on-migrate: false
   data:
+    # Redis 用于登录限流与后续权限缓存
     redis:
       host: ${REDIS_HOST:127.0.0.1}
       port: ${REDIS_PORT:6379}
       password: ${REDIS_PASSWORD:}
       timeout: 2s
   jackson:
+    # API 统一 UTC 语义，避免容器时区差异
     time-zone: UTC
 
 mybatis:
+  # Mapper XML 与接口同名同包路径；下划线列名自动映射为驼峰属性
   mapper-locations: classpath:mapper/*.xml
   type-aliases-package: com.teamflow
   type-handlers-package: com.teamflow.common.mybatis

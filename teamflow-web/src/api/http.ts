@@ -1,3 +1,7 @@
+/**
+ * 统一 HTTP 客户端：自动注入 Access Token，401 时用 Refresh Cookie 续期并重放一次请求。
+ * Access Token 只保存在内存，页面刷新后由 stores/auth 的 bootstrap 重新换取。
+ */
 import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios'
 import type { ApiEnvelope } from './types'
 

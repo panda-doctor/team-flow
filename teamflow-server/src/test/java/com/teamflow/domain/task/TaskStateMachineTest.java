@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+/** 状态机矩阵测试；任一处转移规则调整时，必须同步 docs/TECHNICAL_DESIGN.md 7.1。 */
 class TaskStateMachineTest {
 
     @Test

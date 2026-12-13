@@ -1,3 +1,4 @@
+// E2E 配置：默认跑 chromium，baseURL 可用 E2E_BASE_URL 覆盖。
 import { defineConfig, devices } from '@playwright/test'
 
 export default defineConfig({

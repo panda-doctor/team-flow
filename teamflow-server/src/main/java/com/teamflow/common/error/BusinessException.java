@@ -1,5 +1,6 @@
 package com.teamflow.common.error;
 
+/** 业务异常：携带稳定错误码，由 GlobalExceptionHandler 映射为 HTTP 状态与统一响应体。 */
 public class BusinessException extends RuntimeException {
 
     private final ErrorCode errorCode;

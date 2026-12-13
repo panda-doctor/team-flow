@@ -13,6 +13,10 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import java.util.stream.Collectors;
 
+/**
+ * 统一异常出口：业务异常按错误码映射，参数校验与请求体解析错误统一返回 400，
+ * 未预期异常只返回 traceId，避免把堆栈暴露给调用方。
+ */
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 

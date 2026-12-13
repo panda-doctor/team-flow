@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.Instant;
 
+/** 签发 Access Token：claims 只包含用户标识与展示字段，有效期由 app.jwt.access-ttl 决定。 */
 @Service
 public class AccessTokenService {
 

@@ -1,3 +1,4 @@
+// 应用入口：注册 Pinia、路由与 Element Plus，随后挂载根组件。
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import ElementPlus from 'element-plus'

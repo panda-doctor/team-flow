@@ -1,3 +1,4 @@
+// 开发服务器把 /api 与 /ws 代理到本地后端，避免开发阶段跨域。
 import { fileURLToPath, URL } from 'node:url'
 import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vitest/config'

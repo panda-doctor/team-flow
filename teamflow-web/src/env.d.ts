@@ -1,3 +1,4 @@
+// Vite 环境变量与 .vue 单文件组件的类型声明。
 /// <reference types="vite/client" />
 
 declare module '*.vue' {

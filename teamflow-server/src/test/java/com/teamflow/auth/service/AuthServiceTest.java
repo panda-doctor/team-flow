@@ -27,6 +27,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
+/** 认证用例测试：邮箱归一化、BCrypt 哈希、错误密码与禁用账号的拒绝路径。 */
 class AuthServiceTest {
 
     @Mock
