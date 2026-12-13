@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.teamflow.workspace.mapper.WorkspaceMapper">
+
+    <resultMap id="workspaceMap" type="com.teamflow.workspace.entity.WorkspaceEntity">
+        <id property="id" column="id"/>
+        <result property="name" column="name"/>
+        <result property="description" column="description"/>
+        <result property="ownerId" column="owner_id"/>
+        <result property="deletedAt" column="deleted_at"/>
+        <result property="createdAt" column="created_at"/>
+        <result property="updatedAt" column="updated_at"/>
+    </resultMap>
+
+    <resultMap id="summaryMap" type="com.teamflow.workspace.mapper.WorkspaceSummaryRow">
+        <id property="id" column="id"/>
+        <result property="name" column="name"/>
+        <result property="description" column="description"/>
+        <result property="ownerId" column="owner_id"/>
+        <result property="role" column="role"/>
+        <result property="createdAt" column="created_at"/>
+    </resultMap>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO workspaces (name, description, owner_id)
+        VALUES (#{name}, #{description}, #{ownerId})
+    </insert>
+
+    <select id="findActiveById" resultMap="workspaceMap">
+        SELECT id, name, description, owner_id, deleted_at, created_at, updated_at
+        FROM workspaces
+        WHERE id = #{id} AND deleted_at IS NULL
+    </select>
+
+    <select id="findActiveByMember" resultMap="summaryMap">
+        SELECT w.id, w.name, w.description, w.owner_id, w.created_at, m.role
+        FROM workspaces w
+        JOIN workspace_members m ON m.workspace_id = w.id
+        WHERE m.user_id = #{userId}
+          AND m.deleted_at IS NULL
+          AND w.deleted_at IS NULL
+        ORDER BY w.created_at DESC
+    </select>
+
+    <update id="update">
+        UPDATE workspaces
+        SET name = #{name}, description = #{description}, updated_at = now()
+        WHERE id = #{id} AND deleted_at IS NULL
+    </update>
+
+    <update id="softDelete">
+        UPDATE workspaces SET deleted_at = now(), updated_at = now()
+        WHERE id = #{id} AND deleted_at IS NULL
+    </update>
+
+    <update id="updateOwner">
+        UPDATE workspaces SET owner_id = #{ownerId}, updated_at = now()
+        WHERE id = #{id} AND deleted_at IS NULL
+    </update>
+
+    <!-- 删除工作区时级联软删除，历史与审计数据保留，见 docs/TECHNICAL_DESIGN.md 5.7 -->
+    <update id="softDeleteProjects">
+        UPDATE projects SET deleted_at = now()
+        WHERE workspace_id = #{workspaceId} AND deleted_at IS NULL
+    </update>
+
+    <update id="softDeleteTasks">
+        UPDATE tasks SET deleted_at = now()
+        WHERE workspace_id = #{workspaceId} AND deleted_at IS NULL
+    </update>
+
+    <update id="softDeleteComments">
+        UPDATE comments SET deleted_at = now()
+        WHERE workspace_id = #{workspaceId} AND deleted_at IS NULL
+    </update>
+
+    <update id="softDeleteDocuments">
+        UPDATE documents SET deleted_at = now()
+        WHERE workspace_id = #{workspaceId} AND deleted_at IS NULL
+    </update>
+</mapper>

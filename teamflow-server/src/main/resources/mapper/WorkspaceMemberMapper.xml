@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.teamflow.member.mapper.WorkspaceMemberMapper">
+
+    <resultMap id="memberMap" type="com.teamflow.member.entity.WorkspaceMemberEntity">
+        <id property="id" column="id"/>
+        <result property="workspaceId" column="workspace_id"/>
+        <result property="userId" column="user_id"/>
+        <result property="role" column="role"/>
+        <result property="joinedAt" column="joined_at"/>
+        <result property="deletedAt" column="deleted_at"/>
+    </resultMap>
+
+    <resultMap id="memberRowMap" type="com.teamflow.member.mapper.MemberRow">
+        <result property="userId" column="user_id"/>
+        <result property="email" column="email"/>
+        <result property="displayName" column="display_name"/>
+        <result property="role" column="role"/>
+        <result property="joinedAt" column="joined_at"/>
+    </resultMap>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO workspace_members (workspace_id, user_id, role)
+        VALUES (#{workspaceId}, #{userId}, #{role})
+    </insert>
+
+    <select id="findActive" resultMap="memberMap">
+        SELECT id, workspace_id, user_id, role, joined_at, deleted_at
+        FROM workspace_members
+        WHERE workspace_id = #{workspaceId} AND user_id = #{userId} AND deleted_at IS NULL
+    </select>
+
+    <select id="findActiveByWorkspace" resultMap="memberRowMap">
+        SELECT m.user_id, u.email, u.display_name, m.role, m.joined_at
+        FROM workspace_members m
+        JOIN users u ON u.id = m.user_id
+        WHERE m.workspace_id = #{workspaceId} AND m.deleted_at IS NULL
+        ORDER BY m.joined_at, m.user_id
+    </select>
+
+    <update id="updateRole">
+        UPDATE workspace_members SET role = #{role}
+        WHERE workspace_id = #{workspaceId} AND user_id = #{userId} AND deleted_at IS NULL
+    </update>
+
+    <update id="softDelete">
+        UPDATE workspace_members SET deleted_at = now()
+        WHERE workspace_id = #{workspaceId} AND user_id = #{userId} AND deleted_at IS NULL
+    </update>
+
+    <update id="softDeleteAllByWorkspace">
+        UPDATE workspace_members SET deleted_at = now()
+        WHERE workspace_id = #{workspaceId} AND deleted_at IS NULL
+    </update>
+
+    <!-- 重新邀请：唯一约束 (workspace_id, user_id) 仍存在，用 upsert 复用原行 -->
+    <insert id="upsert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO workspace_members (workspace_id, user_id, role)
+        VALUES (#{workspaceId}, #{userId}, #{role})
+        ON CONFLICT (workspace_id, user_id) DO UPDATE
+        SET role = EXCLUDED.role, deleted_at = NULL, joined_at = now()
+    </insert>
+</mapper>

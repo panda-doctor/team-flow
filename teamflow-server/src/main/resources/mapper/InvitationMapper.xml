@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.teamflow.invitation.mapper.InvitationMapper">
+
+    <resultMap id="invitationMap" type="com.teamflow.invitation.entity.InvitationEntity">
+        <id property="id" column="id"/>
+        <result property="workspaceId" column="workspace_id"/>
+        <result property="email" column="email"/>
+        <result property="role" column="role"/>
+        <result property="tokenHash" column="token_hash"/>
+        <result property="expiresAt" column="expires_at"/>
+        <result property="acceptedAt" column="accepted_at"/>
+        <result property="revokedAt" column="revoked_at"/>
+        <result property="createdBy" column="created_by"/>
+        <result property="createdAt" column="created_at"/>
+    </resultMap>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO workspace_invitations (workspace_id, email, role, token_hash, expires_at, created_by)
+        VALUES (#{workspaceId}, #{email}, #{role}, #{tokenHash}, #{expiresAt}, #{createdBy})
+    </insert>
+
+    <select id="findByTokenHash" resultMap="invitationMap">
+        SELECT id, workspace_id, email, role, token_hash, expires_at, accepted_at, revoked_at, created_by, created_at
+        FROM workspace_invitations
+        WHERE token_hash = #{tokenHash}
+    </select>
+
+    <select id="findPendingByWorkspace" resultMap="invitationMap">
+        SELECT id, workspace_id, email, role, token_hash, expires_at, accepted_at, revoked_at, created_by, created_at
+        FROM workspace_invitations
+        WHERE workspace_id = #{workspaceId} AND accepted_at IS NULL AND revoked_at IS NULL
+        ORDER BY created_at DESC
+    </select>
+
+    <select id="findByIdAndWorkspace" resultMap="invitationMap">
+        SELECT id, workspace_id, email, role, token_hash, expires_at, accepted_at, revoked_at, created_by, created_at
+        FROM workspace_invitations
+        WHERE id = #{id} AND workspace_id = #{workspaceId}
+    </select>
+
+    <update id="markAccepted">
+        UPDATE workspace_invitations SET accepted_at = now()
+        WHERE id = #{id} AND accepted_at IS NULL AND revoked_at IS NULL
+    </update>
+
+    <update id="markRevoked">
+        UPDATE workspace_invitations SET revoked_at = now()
+        WHERE id = #{id} AND workspace_id = #{workspaceId}
+          AND accepted_at IS NULL AND revoked_at IS NULL
+    </update>
+
+    <select id="countPending" resultType="int">
+        SELECT count(*) FROM workspace_invitations
+        WHERE workspace_id = #{workspaceId} AND email = #{email}
+          AND accepted_at IS NULL AND revoked_at IS NULL
+    </select>
+</mapper>

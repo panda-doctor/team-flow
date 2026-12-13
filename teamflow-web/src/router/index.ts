@@ -15,7 +15,17 @@ const router = createRouter({
     {
       path: '/workspaces',
       name: 'workspaces',
-      component: () => import('@/views/WorkspaceView.vue'),
+      component: () => import('@/views/WorkspaceListView.vue'),
+    },
+    {
+      path: '/workspaces/:workspaceId',
+      name: 'workspace-detail',
+      component: () => import('@/views/WorkspaceDetailView.vue'),
+    },
+    {
+      path: '/invitations/:token/accept',
+      name: 'accept-invitation',
+      component: () => import('@/views/AcceptInvitationView.vue'),
     },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],

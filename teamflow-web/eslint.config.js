@@ -1,5 +1,6 @@
 // ESLint 扁平配置：JS 推荐规则 + TypeScript + Vue 推荐规则。
 import js from '@eslint/js'
+import globals from 'globals'
 import pluginVue from 'eslint-plugin-vue'
 import tseslint from 'typescript-eslint'
 
@@ -19,9 +20,16 @@ export default tseslint.config(
   {
     files: ['**/*.vue'],
     languageOptions: {
+      globals: globals.browser,
       parserOptions: {
         parser: tseslint.parser,
       },
+    },
+  },
+  {
+    files: ['**/*.ts'],
+    languageOptions: {
+      globals: globals.browser,
     },
   },
   {

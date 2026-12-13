@@ -2,18 +2,13 @@ package com.teamflow.auth.service;
 
 import com.teamflow.auth.entity.RefreshSessionEntity;
 import com.teamflow.auth.mapper.RefreshSessionMapper;
+import com.teamflow.common.crypto.Tokens;
 import com.teamflow.common.error.BusinessException;
 import com.teamflow.common.error.ErrorCode;
 import com.teamflow.config.JwtProperties;
 import org.springframework.stereotype.Service;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.security.SecureRandom;
 import java.time.Instant;
-import java.util.Base64;
-import java.util.HexFormat;
 import java.util.UUID;
 
 /**
@@ -22,9 +17,6 @@ import java.util.UUID;
  */
 @Service
 public class RefreshTokenService {
-
-    private static final SecureRandom RANDOM = new SecureRandom();
-    private static final Base64.Encoder ENCODER = Base64.getUrlEncoder().withoutPadding();
 
     private final RefreshSessionMapper sessionMapper;
     private final JwtProperties jwtProperties;
@@ -71,7 +63,7 @@ public class RefreshTokenService {
     }
 
     private IssuedRefreshToken issue(Long userId, UUID tokenFamily, String userAgent, String ipAddress) {
-        String rawToken = newToken();
+        String rawToken = Tokens.randomToken();
         RefreshSessionEntity session = new RefreshSessionEntity();
         session.setUserId(userId);
         session.setTokenHash(hash(rawToken));
@@ -83,19 +75,8 @@ public class RefreshTokenService {
         return new IssuedRefreshToken(rawToken, tokenFamily);
     }
 
-    private static String newToken() {
-        byte[] bytes = new byte[32];
-        RANDOM.nextBytes(bytes);
-        return ENCODER.encodeToString(bytes);
-    }
-
     public static String hash(String rawToken) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            return HexFormat.of().formatHex(digest.digest(rawToken.getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException("SHA-256 unavailable", ex);
-        }
+        return Tokens.sha256Hex(rawToken);
     }
 
     public record IssuedRefreshToken(String rawToken, UUID tokenFamily) {
