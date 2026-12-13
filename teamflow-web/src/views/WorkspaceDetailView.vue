@@ -4,6 +4,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
+import { useWorkspaceStore } from '@/stores/workspace'
 import {
   canManage,
   changeMemberRole,
@@ -25,6 +26,7 @@ import {
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
+const workspaceStore = useWorkspaceStore()
 
 const workspaceId = computed(() => Number(route.params.workspaceId))
 const workspace = ref<Workspace | null>(null)
@@ -56,6 +58,10 @@ async function load(): Promise<void> {
   loading.value = true
   try {
     workspace.value = await getWorkspace(workspaceId.value)
+    workspaceStore.select(workspaceId.value)
+    if (workspaceStore.workspaces.length === 0) {
+      await workspaceStore.load()
+    }
     members.value = await listMembers(workspaceId.value)
     if (canManage(workspace.value.role)) {
       invitations.value = await listInvitations(workspaceId.value)

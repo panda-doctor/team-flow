@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { http, setAccessToken } from '@/api/http'
-import type { ApiEnvelope, AuthResponse, CurrentUser, LoginRequest } from '@/api/types'
+import type { ApiEnvelope, AuthResponse, CurrentUser, LoginRequest, RegisterRequest } from '@/api/types'
 
 export const useAuthStore = defineStore('auth', () => {
   const accessToken = ref<string | null>(null)
@@ -47,6 +47,21 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  /** 注册成功后自动登录，减少一次手动操作。 */
+  async function register(payload: RegisterRequest): Promise<void> {
+    loading.value = true
+    error.value = null
+    try {
+      await http.post('/auth/register', payload)
+      await login({ email: payload.email, password: payload.password })
+    } catch (cause) {
+      error.value = '注册失败，邮箱可能已被使用或密码不符合要求'
+      throw cause
+    } finally {
+      loading.value = false
+    }
+  }
+
   /**
    * 页面刷新后 Access Token 已丢失（只存内存），用 HttpOnly Refresh Cookie 换取新令牌。
    * 先取 CSRF Token，否则 refresh/logout 会被 403 拒绝。
@@ -77,6 +92,7 @@ export const useAuthStore = defineStore('auth', () => {
     clear,
     login,
     logout,
+    register,
     bootstrap,
   }
 })

@@ -4,25 +4,22 @@ import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
-import { createWorkspace, listWorkspaces, type Workspace } from '@/api/workspaces'
+import { useWorkspaceStore } from '@/stores/workspace'
+import { createWorkspace } from '@/api/workspaces'
 
 const auth = useAuthStore()
+const workspaceStore = useWorkspaceStore()
 const router = useRouter()
 
-const workspaces = ref<Workspace[]>([])
-const loading = ref(false)
 const dialogVisible = ref(false)
 const saving = ref(false)
 const form = reactive({ name: '', description: '' })
 
 async function load(): Promise<void> {
-  loading.value = true
   try {
-    workspaces.value = await listWorkspaces()
+    await workspaceStore.load()
   } catch {
     ElMessage.error('加载工作区失败')
-  } finally {
-    loading.value = false
   }
 }
 
@@ -34,6 +31,7 @@ async function submit(): Promise<void> {
   saving.value = true
   try {
     const created = await createWorkspace({ name: form.name.trim(), description: form.description || undefined })
+    workspaceStore.select(created.id)
     dialogVisible.value = false
     form.name = ''
     form.description = ''
@@ -67,7 +65,7 @@ onMounted(load)
       </div>
     </div>
 
-    <el-table v-loading="loading" :data="workspaces" empty-text="还没有工作区，先创建一个">
+    <el-table v-loading="workspaceStore.loading" :data="workspaceStore.workspaces" empty-text="还没有工作区，先创建一个">
       <el-table-column prop="name" label="名称" min-width="160" />
       <el-table-column prop="description" label="描述" min-width="220" />
       <el-table-column prop="role" label="我的角色" width="120" />

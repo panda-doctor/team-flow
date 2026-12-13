@@ -55,6 +55,10 @@ async function onSubmit(): Promise<void> {
       <el-button type="primary" native-type="submit" :loading="submitting || auth.loading" style="width: 100%">
         登录
       </el-button>
+      <p class="switch">
+        还没有账号？
+        <el-button link type="primary" @click="router.push({ name: 'register' })">去注册</el-button>
+      </p>
     </el-form>
   </section>
 </template>
@@ -62,6 +66,12 @@ async function onSubmit(): Promise<void> {
 <style scoped>
 .hint {
   margin-top: -8px;
+  color: var(--tf-muted);
+}
+
+.switch {
+  margin-top: 12px;
+  font-size: 13px;
   color: var(--tf-muted);
 }
 </style>
