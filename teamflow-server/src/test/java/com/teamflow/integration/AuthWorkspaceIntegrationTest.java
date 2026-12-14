@@ -709,6 +709,8 @@ class AuthWorkspaceIntegrationTest {
         assertEquals(8, new HashSet<>(positions).size());
 
         // 两个 Worker 同时领取：租约 + SKIP LOCKED 保证事件不重复
+        // 先清空业务写入产生的待投递事件，避免与本用例的基准事件混在一起
+        jdbcTemplate.update("UPDATE outbox_events SET status = 'PUBLISHED', published_at = now() WHERE status = 'PENDING'");
         for (int i = 0; i < 10; i++) {
             jdbcTemplate.update("""
                     INSERT INTO outbox_events (event_id, workspace_id, event_type, aggregate_id, payload, status, next_attempt_at)
