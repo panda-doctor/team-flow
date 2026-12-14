@@ -79,3 +79,10 @@
 - 任务：创建/编辑/移动需要 MEMBER 及以上；删除任务需要 MANAGER 及以上；VIEWER 全部只读。
 - `ARCHIVED` 项目只读：禁止新建、修改、移动任务；允许 MANAGER 及以上删除任务用于清理；查询与历史不受影响。
 - 理由：TECH 6.2 对 MEMBER 的项目操作留了“按策略”，这里统一为“成员可协作任务、管理项目需要更高角色”。
+
+## ADR-016 实时事件与通知投递语义
+
+- Outbox 采用至少一次投递；通知表以 `(user_id, source_event_id)` 唯一约束实现幂等，重复投递不产生重复通知。
+- WebSocket 只作为“变化提示”，客户端收到事件后通过 REST 重新拉取看板、评论和通知快照，不作为数据事实源。
+- STOMP CONNECT 使用 `Authorization: Bearer <token>` 头验证 JWT，禁止把令牌放入 URL；订阅按工作区成员校验，客户端只能向 `/app/**` 发送。
+- 当前使用单实例 Simple Broker；多实例部署时需要外置 Broker Relay 或共享事件总线，属于后续演进。

@@ -86,6 +86,9 @@ const offNotification = onNotificationEvent(() => {
 })
 const offStatus = onRealtimeStatus((status) => {
   realtimeStatus.value = status
+  if (status === 'connected') {
+    void notifications.refreshUnread()
+  }
 })
 
 onBeforeUnmount(() => {

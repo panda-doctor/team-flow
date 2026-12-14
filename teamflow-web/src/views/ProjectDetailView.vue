@@ -8,7 +8,7 @@ import { useWorkspaceStore } from '@/stores/workspace'
 import { canManageProjects, listMembers, type Member } from '@/api/workspaces'
 import { getProject, updateProject, type Project } from '@/api/projects'
 import { createComment, deleteComment, listComments, type Comment } from '@/api/comments'
-import { onCommentEvent, onTaskEvent } from '@/realtime/stomp'
+import { onCommentEvent, onRealtimeStatus, onTaskEvent } from '@/realtime/stomp'
 import {
   createTask,
   deleteTask,
@@ -299,11 +299,18 @@ const offCommentEvent = onCommentEvent(() => {
     void loadComments()
   }
 })
+// 断线重连后主动拉取一次快照，避免只依赖事件补齐
+const offRealtimeStatus = onRealtimeStatus((status) => {
+  if (status === 'connected') {
+    void load()
+  }
+})
 
 onMounted(load)
 onBeforeUnmount(() => {
   offTaskEvent()
   offCommentEvent()
+  offRealtimeStatus()
 })
 </script>
 

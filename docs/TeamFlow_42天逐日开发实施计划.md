@@ -416,9 +416,31 @@
 **周期：2026-12-28 至 2027-01-03**  
 **阶段目标：任务和评论变更能可靠地产生事件，成员通过 WebSocket 实时接收更新。**
 
+**阶段状态：** ✅ 已完成（2026-12-14，提前完成；计划周期 2026-12-28 起）
+
+| Day | 任务 | 状态 |
+|---|---|---|
+| 15 | 任务评论 | ✅ 已完成 |
+| 16 | Transactional Outbox 基础 | ✅ 已完成 |
+| 17 | Outbox 投递器与通知幂等 | ✅ 已完成 |
+| 18 | WebSocket/STOMP 连接认证 | ✅ 已完成 |
+| 19 | 订阅/发送鉴权与事件推送 | ✅ 已完成 |
+| 20 | 前端实时连接与断线恢复 | ✅ 已完成 |
+| 21 | 双用户协作联调与验收 | ✅ 已完成 |
+
+**阶段验收证据（2026-12-14）：**
+
+- 后端 `./mvnw verify`：104 个测试，其中 6 个 Testcontainers 集成测试在 CI 真实执行（0 skipped）。
+- 新增单元测试：评论 5、Outbox 投递 2、STOMP 鉴权 7；集成测试覆盖评论/Outbox/通知、事务回滚与并发移动。
+- 前端 lint / typecheck / unit（10 个）/ build 全部通过；评论抽屉、通知铃铛与 STOMP 客户端已接入。
+- 本地真实环境：评论与通知端到端 13/13、STOMP 连接与订阅鉴权 6/6。
+- CI：backend 与 frontend 两个 Job 均通过。
+
 ### Day 15｜12 月 28 日：任务评论
 
 **模块：comment、评论权限、通知事件入口**
+
+**完成状态：** ✅ 已完成（2026-12-14）｜证据：评论分页/创建/删除、软删除占位、作者或 ADMIN+ 删除、Outbox 事件、`CommentServiceTest`
 
 - 创建评论迁移，字段包含工作区、任务、作者、内容、时间和删除标记。
 - 实现评论列表、创建和删除接口；作者 ID 从认证上下文获得。
@@ -434,6 +456,8 @@
 
 **模块：outbox、事务一致性**
 
+**完成状态：** ✅ 已完成（2026-12-14）｜证据：`OutboxService` 与业务同事务追加、`outbox_events` 状态流转、事务回滚集成测试
+
 - 创建 `outbox_events` 迁移，定义 event_id、事件类型、聚合标识、payload、状态、重试次数、下次执行时间和发布时间。
 - 设计统一事件封装：eventId、type、workspaceId、resourceType、resourceId、actorId、occurredAt、payload。
 - 任务状态变化、评论创建等关键写操作，在同一数据库事务中完成业务更新、历史/审计（适用时）和 Outbox 插入。
@@ -447,6 +471,8 @@
 ### Day 17｜12 月 30 日：Outbox 投递器与通知幂等
 
 **模块：OutboxPublisher、NotificationService**
+
+**完成状态：** ✅ 已完成（2026-12-14）｜证据：SKIP LOCKED 领取、指数退避与 DEAD、通知唯一约束幂等、通知 API 与越权测试
 
 - 实现后台投递器，使用短事务和 `FOR UPDATE SKIP LOCKED` 领取待投递事件。
 - 实现成功标记、失败重试、退避、最大次数后转 DEAD 和失败排查字段。
@@ -462,6 +488,8 @@
 
 **模块：realtime、STOMP CONNECT**
 
+**完成状态：** ✅ 已完成（2026-12-14）｜证据：`/ws` 端点、CONNECT JWT 鉴权、`StompAuthInterceptorTest`
+
 - 配置 `/ws` WebSocket/STOMP Endpoint 和单实例 Broker。
 - 在 STOMP CONNECT 帧读取 Authorization header 并验证 JWT，建立 Principal。
 - 对匿名、无效、过期 Token 的连接拒绝并记录安全日志。
@@ -475,6 +503,8 @@
 ### Day 19｜2027 年 1 月 1 日：STOMP 订阅/发送鉴权与事件推送
 
 **模块：CONNECT/SUBSCRIBE/SEND 授权、事件路由**
+
+**完成状态：** ✅ 已完成（2026-12-14）｜证据：工作区 topic 成员校验、`/app/**` SEND 白名单、topic 与 `/user/queue/notifications` 推送、WebSocket 端到端 6 项
 
 - 实现 `/topic/workspaces/{workspaceId}/tasks`、`comments` 订阅权限检查。
 - 实现 `/user/queue/notifications` 等用户队列，仅允许服务端按 Principal 投递。
@@ -490,6 +520,8 @@
 
 **模块：Vue STOMP Client、通知状态、看板同步**
 
+**完成状态：** ✅ 已完成（2026-12-14）｜证据：STOMP 客户端重连与心跳、通知 store/铃铛、评论抽屉、事件后 REST 重新拉取
+
 - 封装 STOMP Client 生命周期：连接、断开、重连、心跳和 Token 更新。
 - 统一维护 WebSocket 状态，避免组件重复创建连接。
 - 监听任务更新、评论和个人通知事件，更新 Pinia 状态或使相关 REST 查询缓存失效。
@@ -504,6 +536,8 @@
 
 **模块：评论、通知、Outbox、WebSocket 集成**
 
+**完成状态：** ✅ 已完成（2026-12-14）｜证据：双用户评论/通知/实时事件端到端、跨租户订阅拒绝、失效 Token 拒绝、客户端广播拒绝
+
 - 准备 Workspace A 的 OWNER 和 MEMBER 两个测试用户。
 - 用户 A 更新任务，验证用户 B 收到正确事件并刷新看板。
 - 用户 A 发表评论，验证用户 B 收到评论事件。
@@ -516,6 +550,8 @@
 **验收条件：** 事件可靠投递、通知幂等、订阅鉴权、重连数据恢复四项均有可重复测试。
 
 **第三周阶段门禁：** 评论、通知、Outbox、WebSocket 关键业务路径可端到端演示；任何跨租户订阅和通知数据泄露均阻断进入下一阶段。
+
+**门禁结论：✅ 已达成（2026-12-14）**。评论、Outbox、通知与 STOMP 均有自动化测试；跨租户订阅与越权已读在集成/端到端测试中被拒绝。
 
 ---
 
