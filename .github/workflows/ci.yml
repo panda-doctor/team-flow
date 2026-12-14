@@ -83,7 +83,8 @@ jobs:
         run: ./mvnw -B -DskipTests compile
       - name: install chromium
         working-directory: teamflow-web
-        run: npx playwright install --with-deps chromium
+        # 不使用 --with-deps：runner 上的 Microsoft apt 源曾返回 403，Chromium 所需系统库由 runner 镜像提供
+        run: npx playwright install chromium
       - name: e2e
         working-directory: teamflow-web
         run: npm run test:e2e -- --reporter=list
