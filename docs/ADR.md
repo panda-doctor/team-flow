@@ -88,3 +88,4 @@
 - 当前使用单实例 Simple Broker；多实例部署时需要外置 Broker Relay 或共享事件总线，属于后续演进。
 - WebSocket 会话按用户登记；成员被移除时立即关闭其会话，Token 过期由定时任务关闭（1008），客户端静默续期后重连。
 - WebSocket 允许来源默认收敛为本机开发地址（`http://localhost:5173`、`http://127.0.0.1:5173`），生产必须通过 `APP_WEBSOCKET_ALLOWED_ORIGINS` 显式配置。
+- 当前投递器使用 Simple Broker，`convertAndSend` 是进程内入队；切换外部 Relay 时应把 STOMP 发送移出数据库事务或拆独立投递进程，避免慢消费者延长事务。

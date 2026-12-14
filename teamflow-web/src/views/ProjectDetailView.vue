@@ -7,7 +7,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { canManageProjects, listMembers, type Member } from '@/api/workspaces'
 import { getProject, updateProject, type Project } from '@/api/projects'
-import { createComment, deleteComment, listComments, type Comment } from '@/api/comments'
+import { createComment, deleteComment, listAllComments, type Comment } from '@/api/comments'
 import { onCommentEvent, onRealtimeStatus, onTaskEvent } from '@/realtime/stomp'
 import {
   createTask,
@@ -69,6 +69,8 @@ const comments = ref<Comment[]>([])
 const commentsLoading = ref(false)
 const commentInput = ref('')
 const commentSaving = ref(false)
+let hasLoaded = false
+let taskReloadTimer: ReturnType<typeof setTimeout> | null = null
 
 function byPosition(left: Task, right: Task): number {
   return left.position - right.position || left.id - right.id
@@ -91,6 +93,7 @@ async function load(): Promise<void> {
     project.value = await getProject(workspaceId.value, projectId.value)
     members.value = await listMembers(workspaceId.value)
     tasks.value = await listAllTasks(workspaceId.value, projectId.value)
+    hasLoaded = true
     await workspaceStore.ensureLoaded(workspaceId.value)
   } catch {
     ElMessage.error('项目不存在或无权访问')
@@ -234,7 +237,7 @@ async function loadComments(): Promise<void> {
   }
   commentsLoading.value = true
   try {
-    comments.value = (await listComments(workspaceId.value, commentTask.value.id)).items
+    comments.value = await listAllComments(workspaceId.value, commentTask.value.id)
   } catch {
     ElMessage.error('加载评论失败')
   } finally {
@@ -291,8 +294,19 @@ async function toggleArchive(): Promise<void> {
   }
 }
 
+/** 多个任务事件在 300ms 内合并为一次拉取，避免高频事件造成请求风暴。 */
+function scheduleTaskReload(): void {
+  if (taskReloadTimer !== null) {
+    clearTimeout(taskReloadTimer)
+  }
+  taskReloadTimer = setTimeout(() => {
+    taskReloadTimer = null
+    void load()
+  }, 300)
+}
+
 const offTaskEvent = onTaskEvent(() => {
-  void load()
+  scheduleTaskReload()
 })
 const offCommentEvent = onCommentEvent(() => {
   if (commentVisible.value) {
@@ -301,8 +315,12 @@ const offCommentEvent = onCommentEvent(() => {
 })
 // 断线重连后主动拉取一次快照，避免只依赖事件补齐
 const offRealtimeStatus = onRealtimeStatus((status) => {
-  if (status === 'connected') {
-    void load()
+  // 首次连接不重复拉取；断线重连后补一次快照
+  if (status === 'connected' && hasLoaded) {
+    scheduleTaskReload()
+    if (commentVisible.value) {
+      void loadComments()
+    }
   }
 })
 
@@ -311,6 +329,9 @@ onBeforeUnmount(() => {
   offTaskEvent()
   offCommentEvent()
   offRealtimeStatus()
+  if (taskReloadTimer !== null) {
+    clearTimeout(taskReloadTimer)
+  }
 })
 </script>
 

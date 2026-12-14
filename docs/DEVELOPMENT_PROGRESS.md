@@ -92,6 +92,16 @@
 | P2 | WebSocket 不校验 Token 过期 | 会话登记 Access Token 过期时间，定时任务关闭过期会话 |
 | P2 | WebSocket 允许来源默认 `*` | 默认收敛到本地开发地址，生产用 `APP_WEBSOCKET_ALLOWED_ORIGINS` 显式配置 |
 
+### 第三周 P3 收尾（2026-12-14）
+
+| 问题 | 处理 |
+|---|---|
+| 评论固定 100 条截断 | 前端新增 `listAllComments` 分页拉全量（最多 50 页），补单测 |
+| `/user/queue/workspace-events` 文档声明未实现 | API.md 标注为保留目的地，工作区事件统一走 topic |
+| 每个任务事件整板重新拉取 | 300ms 合并刷新，避免高频事件请求风暴 |
+| 重连与首次加载重复请求 | `hasLoaded` 标记，首次连接不重复拉取，仅重连后补快照 |
+| Outbox 在数据库事务内发送 STOMP | 记录 ADR：Simple Broker 为内存入队；外部 Relay 需拆分事务/独立投递进程 |
+
 ## 当前阻塞与风险
 
 | 项 | 影响 | 临时方案 |

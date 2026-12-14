@@ -385,7 +385,7 @@
 | `/topic/workspaces/{workspaceId}/tasks` | 工作区任务事件 | 必须为工作区成员且有读取权限 |
 | `/topic/workspaces/{workspaceId}/comments` | 工作区评论事件 | 必须为工作区成员且有读取权限 |
 | `/user/queue/notifications` | 当前用户通知 | 只允许服务端按 Principal 投递 |
-| `/user/queue/workspace-events` | 当前用户工作区事件 | 只允许服务端按 Principal 投递 |
+| `/user/queue/workspace-events` | 保留目的地 | 当前版本未使用；工作区事件统一走 `/topic/workspaces/{id}/*` |
 
 客户端发送目的地采用受控 `/app/**` 白名单；客户端不得向 `/topic/**` 直接发送广播消息。
 

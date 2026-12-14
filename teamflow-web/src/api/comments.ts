@@ -23,6 +23,20 @@ export async function createComment(workspaceId: number, taskId: number, content
   return response.data.data
 }
 
+/** 评论抽屉需要完整讨论：按 100/页拉取，最多 50 页，避免长讨论被静默截断。 */
+export async function listAllComments(workspaceId: number, taskId: number): Promise<Comment[]> {
+  const pageSize = 100
+  const collected: Comment[] = []
+  for (let page = 0; page < 50; page++) {
+    const data = await listComments(workspaceId, taskId, page, pageSize)
+    collected.push(...data.items)
+    if (data.items.length === 0 || collected.length >= data.total) {
+      break
+    }
+  }
+  return collected
+}
+
 export async function deleteComment(workspaceId: number, taskId: number, commentId: number): Promise<void> {
   await http.delete(`/workspaces/${workspaceId}/tasks/${taskId}/comments/${commentId}`)
 }
