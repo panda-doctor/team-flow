@@ -79,6 +79,8 @@ app:
   cache:
     # 成员角色缓存 TTL；变更/移除/转让会主动失效
     member-ttl: ${CACHE_MEMBER_TTL:60s}
+  rate-limit:
+    search-per-minute: ${RATE_LIMIT_SEARCH_PER_MINUTE:60}
 
 logging:
   pattern:

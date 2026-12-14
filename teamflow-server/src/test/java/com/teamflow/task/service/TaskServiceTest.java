@@ -34,7 +34,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -152,6 +154,7 @@ class TaskServiceTest {
 
         assertEquals(512L, moved.position());
         verify(historyMapper, never()).insert(any());
+        verify(auditService).record(eq(1L), eq(2L), eq("TASK_REORDERED"), eq("TASK"), eq(100L), anyMap());
     }
 
     @Test
@@ -167,6 +170,7 @@ class TaskServiceTest {
         service.move(1L, 100L, 2L, new MoveTaskRequest(TaskStatus.IN_PROGRESS, 1L, 1L));
 
         verify(historyMapper).insert(any());
+        verify(auditService).record(eq(1L), eq(2L), eq("TASK_STATUS_CHANGED"), eq("TASK"), eq(100L), anyMap());
     }
 
     @Test

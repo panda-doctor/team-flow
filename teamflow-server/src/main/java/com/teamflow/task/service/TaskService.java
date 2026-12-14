@@ -205,8 +205,13 @@ public class TaskService {
             history.setNewStatus(targetStatus.name());
             historyMapper.insert(history);
         }
-        auditService.record(workspaceId, userId, "TASK_STATUS_CHANGED", "TASK", taskId,
-                Map.of("from", currentStatus.name(), "to", targetStatus.name()));
+        if (statusChanged) {
+            auditService.record(workspaceId, userId, "TASK_STATUS_CHANGED", "TASK", taskId,
+                    Map.of("from", currentStatus.name(), "to", targetStatus.name()));
+        } else {
+            auditService.record(workspaceId, userId, "TASK_REORDERED", "TASK", taskId,
+                    Map.of("position", position));
+        }
         List<Long> recipients = new java.util.ArrayList<>();
         if (task.getAssigneeId() != null) {
             recipients.add(task.getAssigneeId());

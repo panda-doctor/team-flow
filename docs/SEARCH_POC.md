@@ -49,6 +49,7 @@ Index Scan using idx_document_workspace on documents
 2. 只按“包含”召回，不做同义词、拼音、繁简转换。
 3. 排序以标题相似度为主，正文命中的权重未单独建模。
 4. 结果按 `similarity(title)`、`updated_at`、`id` 稳定排序。
+5. `idx_document_search_fts` 为实验索引，当前查询未使用（仅保留观察），不应当作已实现全文检索的证据。
 
 ## 6. 决策
 

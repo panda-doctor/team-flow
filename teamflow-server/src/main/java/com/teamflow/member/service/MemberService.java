@@ -64,7 +64,7 @@ public class MemberService {
         }
 
         memberMapper.updateRole(workspaceId, targetUserId, newRole.name());
-        memberRoleCache.evict(workspaceId, targetUserId);
+        memberRoleCache.evictAfterCommit(workspaceId, targetUserId);
         auditService.record(workspaceId, actorId, "MEMBER_ROLE_CHANGED", "MEMBER", targetUserId,
                 java.util.Map.of("from", target.getRole(), "to", newRole.name()));
         return memberMapper.findActiveByWorkspace(workspaceId).stream()
@@ -89,7 +89,7 @@ public class MemberService {
         }
 
         memberMapper.softDelete(workspaceId, targetUserId);
-        memberRoleCache.evict(workspaceId, targetUserId);
+        memberRoleCache.evictAfterCommit(workspaceId, targetUserId);
         auditService.record(workspaceId, actorId, "MEMBER_REMOVED", "MEMBER", targetUserId,
                 java.util.Map.of("role", target.getRole()));
         // 关闭被移除用户的实时会话，避免旧订阅继续接收工作区事件

@@ -124,6 +124,16 @@
 | 审计与权限 | 通过 | OWNER/ADMIN 可读，MEMBER 403；敏感键过滤 |
 | 缓存与限流 | 通过 | 角色变更立即生效；搜索 60 次/分钟，429 + Retry-After |
 
+### 第四周审查与修复（2026-12-14）
+
+| 级别 | 问题 | 处理 |
+|---|---|---|
+| P1 | 缓存失效在事务提交前，存在旧角色回填窗口 | 新增 `evictAfterCommit`：立即删一次 + 提交后再次删除；补单测 |
+| P2 | 同列排序被误记为 `TASK_STATUS_CHANGED` | 改为 `TASK_REORDERED`，仅真实状态变化写状态审计；补单测 |
+| P2 | 搜索限流阈值硬编码 | 改为 `app.rate-limit.search-per-minute`（默认 60）；补控制器单测 |
+| P2 | 缺少真实 Redis 缓存测试 | 新增 Redis Testcontainers 测试（命中、失效、TTL、Key 隔离）与 afterCommit 单测 |
+| P2 | 文档更新无并发保护 | `documents.version` 乐观锁（V5）；更新带版本，冲突 409；前端冲突后加载最新版；补单测与实测 |
+
 ## 当前阻塞与风险
 
 | 项 | 影响 | 临时方案 |

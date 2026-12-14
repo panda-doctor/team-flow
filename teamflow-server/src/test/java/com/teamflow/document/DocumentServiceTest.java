@@ -5,6 +5,7 @@ import com.teamflow.common.error.BusinessException;
 import com.teamflow.common.error.ErrorCode;
 import com.teamflow.common.paging.PageQuery;
 import com.teamflow.document.dto.CreateDocumentRequest;
+import com.teamflow.document.dto.UpdateDocumentRequest;
 import com.teamflow.document.entity.DocumentEntity;
 import com.teamflow.document.mapper.DocumentMapper;
 import com.teamflow.domain.enums.WorkspaceRole;
@@ -138,6 +139,18 @@ class DocumentServiceTest {
         assertEquals(1, service.list(1L, 2L, PageQuery.of(0, 20, null)).items().size());
     }
 
+    @Test
+    void staleVersionUpdateReturns409() {
+        when(access.requireAtLeast(1L, 2L, WorkspaceRole.MEMBER)).thenReturn(member(2L, "MEMBER"));
+        when(documentMapper.findActive(1L, 10L)).thenReturn(Optional.of(document(10L, 2L)));
+        when(documentMapper.update(1L, 10L, "Doc", "content", 2L, 3L)).thenReturn(0);
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.update(1L, 10L, 2L,
+                new UpdateDocumentRequest("Doc", "content", 3L)));
+
+        assertEquals(ErrorCode.OPTIMISTIC_LOCK_CONFLICT, ex.errorCode());
+    }
+
     private static DocumentEntity document(Long id, Long createdBy) {
         DocumentEntity document = new DocumentEntity();
         document.setId(id);
@@ -148,6 +161,7 @@ class DocumentServiceTest {
         document.setUpdatedBy(createdBy);
         document.setCreatedAt(Instant.now());
         document.setUpdatedAt(Instant.now());
+        document.setVersion(0L);
         return document;
     }
 

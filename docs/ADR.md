@@ -96,3 +96,10 @@
 - 不把 `simple` 全文配置当作中文分词：当前能力是“部分匹配”，完整中文分词需另行评审 zhparser 或外部搜索服务。
 - `V4__document_search_indexes.sql` 创建 title/content 的 GIN trigram 索引与 simple FTS 索引；POC 记录见 docs/SEARCH_POC.md，暂不承诺性能指标。
 - 搜索接口对用户维度限流（60 次/分钟），q 长度限制 1–100。
+
+## ADR-018 文档编辑乐观锁
+
+- `documents` 增加 `version BIGINT NOT NULL DEFAULT 0`；更新请求必须携带读取到的 `version`。
+- 更新 SQL 使用 `WHERE version = ?`，成功后 `version = version + 1`；0 行时区分 404 与 409 `OPTIMISTIC_LOCK_CONFLICT`。
+- 前端在 409 时重新拉取最新文档并提示重新编辑，避免后提交者静默覆盖他人修改。
+- 理由：文档是多人协作资源，静默覆盖会造成内容丢失；与任务使用同一套版本号语义，降低理解成本。

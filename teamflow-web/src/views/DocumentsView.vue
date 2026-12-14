@@ -9,6 +9,7 @@ import { useWorkspaceStore } from '@/stores/workspace'
 import {
   createDocument,
   deleteDocument,
+  getDocument,
   listDocuments,
   updateDocument,
   type DocumentItem,
@@ -88,14 +89,25 @@ async function save(): Promise<void> {
       const updated = await updateDocument(workspaceId.value, selected.value.id, {
         title: form.title.trim(),
         contentMd: form.contentMd,
+        version: selected.value.version,
       })
       selected.value = updated
       mode.value = 'view'
       ElMessage.success('文档已保存')
     }
     await load()
-  } catch {
-    ElMessage.error('保存失败，可能需要 MEMBER 及以上角色')
+  } catch (error) {
+    const status = (error as { response?: { status?: number } }).response?.status
+    if (status === 409 && selected.value) {
+      const latest = await getDocument(workspaceId.value, selected.value.id)
+      selected.value = latest
+      form.title = latest.title
+      form.contentMd = latest.contentMd
+      mode.value = 'view'
+      ElMessage.error('文档已被其他人修改，已加载最新版本，请重新编辑')
+    } else {
+      ElMessage.error('保存失败，可能需要 MEMBER 及以上角色')
+    }
   } finally {
     saving.value = false
   }

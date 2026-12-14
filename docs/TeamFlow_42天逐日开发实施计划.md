@@ -574,7 +574,7 @@
 
 **阶段验收证据（2026-12-14）：**
 
-- 后端 `./mvnw verify`：126 个测试，其中 8 个 Testcontainers 集成测试在 CI 真实执行（0 skipped）。
+- 后端 `./mvnw verify`：131 个测试，其中 10 个 Testcontainers 测试在 CI 真实执行（0 skipped）。
 - 新增 `DocumentServiceTest`、`SearchServiceTest`、`AuditServiceTest`；集成测试覆盖文档 CRUD、关联幂等、搜索租户隔离、审计权限。
 - 前端 lint / typecheck / unit（14 个）/ build 全部通过；文档中心（Markdown 编辑/预览）与检索页已接入。
 - 本地真实环境：文档、关联、搜索、审计、权限缓存端到端 28/28。

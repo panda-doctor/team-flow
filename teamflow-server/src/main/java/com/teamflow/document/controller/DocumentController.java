@@ -14,6 +14,7 @@ import com.teamflow.search.SearchService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -35,17 +36,18 @@ import java.util.List;
 @RequestMapping("/api/workspaces/{workspaceId}")
 public class DocumentController {
 
-    private static final int SEARCH_LIMIT_PER_MINUTE = 60;
-
     private final DocumentService documentService;
     private final SearchService searchService;
     private final RateLimitService rateLimitService;
+    private final int searchLimitPerMinute;
 
     public DocumentController(DocumentService documentService, SearchService searchService,
-                              RateLimitService rateLimitService) {
+                              RateLimitService rateLimitService,
+                              @Value("${app.rate-limit.search-per-minute:60}") int searchLimitPerMinute) {
         this.documentService = documentService;
         this.searchService = searchService;
         this.rateLimitService = rateLimitService;
+        this.searchLimitPerMinute = searchLimitPerMinute;
     }
 
     /**
@@ -81,7 +83,7 @@ public class DocumentController {
                                                          @RequestParam(required = false) Integer page,
                                                          @RequestParam(required = false) Integer size) {
         Long userId = CurrentUser.id(jwt);
-        rateLimitService.tryConsume("rate:search:user:" + userId, SEARCH_LIMIT_PER_MINUTE, Duration.ofMinutes(1))
+        rateLimitService.tryConsume("rate:search:user:" + userId, searchLimitPerMinute, Duration.ofMinutes(1))
                 .ifPresent(retryAfter -> {
                     throw new RateLimitedException(retryAfter);
                 });

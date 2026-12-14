@@ -11,6 +11,7 @@ export interface DocumentItem {
   updatedBy: number
   createdAt: string
   updatedAt: string
+  version: number
 }
 
 export async function listDocuments(workspaceId: number, page = 0, size = 20): Promise<PageData<DocumentItem>> {
@@ -27,9 +28,15 @@ export async function createDocument(workspaceId: number,
 }
 
 export async function updateDocument(workspaceId: number, documentId: number,
-                                     payload: { title: string; contentMd?: string }): Promise<DocumentItem> {
+                                     payload: { title: string; contentMd?: string; version: number }): Promise<DocumentItem> {
   const response = await http.put<ApiEnvelope<DocumentItem>>(
     `/workspaces/${workspaceId}/documents/${documentId}`, payload)
+  return response.data.data
+}
+
+export async function getDocument(workspaceId: number, documentId: number): Promise<DocumentItem> {
+  const response = await http.get<ApiEnvelope<DocumentItem>>(
+    `/workspaces/${workspaceId}/documents/${documentId}`)
   return response.data.data
 }
 

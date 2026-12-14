@@ -81,13 +81,17 @@ public class DocumentService {
         access.requireAtLeast(workspaceId, userId, WorkspaceRole.MEMBER);
         DocumentEntity document = requireDocument(workspaceId, documentId);
         String content = request.contentMd() == null ? "" : request.contentMd();
-        int rows = documentMapper.update(workspaceId, documentId, request.title().trim(), content, userId);
+        int rows = documentMapper.update(workspaceId, documentId, request.title().trim(), content, userId,
+                request.version());
         if (rows == 0) {
-            throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "文档不存在");
+            documentMapper.findActive(workspaceId, documentId)
+                    .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "文档不存在"));
+            throw new BusinessException(ErrorCode.OPTIMISTIC_LOCK_CONFLICT, "文档已被其他人修改，请刷新后重试");
         }
         Map<String, Object> changes = new LinkedHashMap<>();
         changes.put("title", request.title().trim());
         changes.put("contentLength", content.length());
+        changes.put("version", request.version() + 1);
         auditService.record(workspaceId, userId, "DOCUMENT_UPDATED", "DOCUMENT", documentId, changes);
         outboxService.append("DOCUMENT_UPDATED", workspaceId, "DOCUMENT", documentId, userId,
                 List.of(), Map.of("title", request.title().trim()));

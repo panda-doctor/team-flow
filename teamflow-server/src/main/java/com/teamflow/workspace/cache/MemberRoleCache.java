@@ -5,6 +5,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Duration;
 import java.util.Optional;
@@ -51,6 +53,22 @@ public class MemberRoleCache {
             redis.delete(key(workspaceId, userId));
         } catch (RuntimeException ex) {
             log.warn("Member role cache evict failed: {}", ex.getMessage());
+        }
+    }
+
+    /**
+     * 事务内失效：立即删一次降低窗口，并在提交后再次删除。
+     * 若并发请求在提交前用旧数据回填缓存，afterCommit 会把它清掉，避免降级/移除延迟生效。
+     */
+    public void evictAfterCommit(Long workspaceId, Long userId) {
+        evict(workspaceId, userId);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    evict(workspaceId, userId);
+                }
+            });
         }
     }
 

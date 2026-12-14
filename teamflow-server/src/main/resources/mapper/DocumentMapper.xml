@@ -15,6 +15,7 @@
         <result property="deletedAt" column="deleted_at"/>
         <result property="createdAt" column="created_at"/>
         <result property="updatedAt" column="updated_at"/>
+        <result property="version" column="version"/>
     </resultMap>
 
     <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
@@ -24,7 +25,7 @@
 
     <select id="findPage" resultMap="documentMap">
         SELECT id, workspace_id, title, content_md, created_by, updated_by,
-               deleted_at, created_at, updated_at
+               deleted_at, created_at, updated_at, version
         FROM documents
         WHERE workspace_id = #{workspaceId} AND deleted_at IS NULL
         ORDER BY updated_at DESC, id DESC
@@ -37,15 +38,17 @@
 
     <select id="findActive" resultMap="documentMap">
         SELECT id, workspace_id, title, content_md, created_by, updated_by,
-               deleted_at, created_at, updated_at
+               deleted_at, created_at, updated_at, version
         FROM documents
         WHERE workspace_id = #{workspaceId} AND id = #{documentId} AND deleted_at IS NULL
     </select>
 
     <update id="update">
         UPDATE documents
-        SET title = #{title}, content_md = #{contentMd}, updated_by = #{updatedBy}, updated_at = now()
-        WHERE workspace_id = #{workspaceId} AND id = #{documentId} AND deleted_at IS NULL
+        SET title = #{title}, content_md = #{contentMd}, updated_by = #{updatedBy},
+            version = version + 1, updated_at = now()
+        WHERE workspace_id = #{workspaceId} AND id = #{documentId}
+          AND deleted_at IS NULL AND version = #{version}
     </update>
 
     <update id="softDelete">
@@ -55,7 +58,7 @@
 
     <select id="search" resultMap="documentMap">
         SELECT id, workspace_id, title, content_md, created_by, updated_by,
-               deleted_at, created_at, updated_at
+               deleted_at, created_at, updated_at, version
         FROM documents
         WHERE workspace_id = #{workspaceId} AND deleted_at IS NULL
           AND (title ILIKE #{pattern} ESCAPE '\' OR content_md ILIKE #{pattern} ESCAPE '\')
@@ -83,7 +86,7 @@
 
     <select id="findDocumentsByTask" resultMap="documentMap">
         SELECT d.id, d.workspace_id, d.title, d.content_md, d.created_by, d.updated_by,
-               d.deleted_at, d.created_at, d.updated_at
+               d.deleted_at, d.created_at, d.updated_at, d.version
         FROM task_documents td
         JOIN documents d ON d.workspace_id = td.workspace_id AND d.id = td.document_id
         WHERE td.workspace_id = #{workspaceId} AND td.task_id = #{taskId} AND d.deleted_at IS NULL

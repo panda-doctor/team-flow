@@ -142,7 +142,7 @@ public class InvitationService {
         member.setUserId(userId);
         member.setRole(invitation.getRole());
         memberMapper.upsert(member);
-        memberRoleCache.evict(workspace.getId(), userId);
+        memberRoleCache.evictAfterCommit(workspace.getId(), userId);
         auditService.record(workspace.getId(), userId, "INVITATION_ACCEPTED", "INVITATION",
                 invitation.getId(), java.util.Map.of("role", invitation.getRole()));
         return WorkspaceDto.of(workspace, invitation.getRole());

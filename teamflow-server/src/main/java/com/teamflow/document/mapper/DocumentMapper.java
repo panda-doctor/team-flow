@@ -26,7 +26,8 @@ public interface DocumentMapper {
                @Param("documentId") Long documentId,
                @Param("title") String title,
                @Param("contentMd") String contentMd,
-               @Param("updatedBy") Long updatedBy);
+               @Param("updatedBy") Long updatedBy,
+               @Param("version") Long version);
 
     int softDelete(@Param("workspaceId") Long workspaceId, @Param("documentId") Long documentId);
 

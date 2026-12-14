@@ -106,8 +106,8 @@ public class WorkspaceService {
         // 先降原 OWNER 再升级目标成员：uk_workspace_single_owner 要求任一时刻至多一个有效 OWNER
         memberMapper.updateRole(workspaceId, userId, WorkspaceRole.ADMIN.name());
         memberMapper.updateRole(workspaceId, targetUserId, WorkspaceRole.OWNER.name());
-        memberRoleCache.evict(workspaceId, userId);
-        memberRoleCache.evict(workspaceId, targetUserId);
+        memberRoleCache.evictAfterCommit(workspaceId, userId);
+        memberRoleCache.evictAfterCommit(workspaceId, targetUserId);
         auditService.record(workspaceId, userId, "OWNERSHIP_TRANSFERRED", "WORKSPACE", workspaceId,
                 java.util.Map.of("to", targetUserId));
         return WorkspaceDto.of(access.requireWorkspace(workspaceId), WorkspaceRole.ADMIN.name());
