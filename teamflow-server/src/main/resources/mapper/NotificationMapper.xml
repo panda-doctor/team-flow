@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.teamflow.notification.mapper.NotificationMapper">
+
+    <!-- notifications：source_event_id 维度插入幂等，列表/未读数只按 user_id 查询 -->
+
+    <resultMap id="notificationMap" type="com.teamflow.notification.entity.NotificationEntity">
+        <id property="id" column="id"/>
+        <result property="workspaceId" column="workspace_id"/>
+        <result property="userId" column="user_id"/>
+        <result property="type" column="type"/>
+        <result property="payload" column="payload_json"/>
+        <result property="readAt" column="read_at"/>
+        <result property="createdAt" column="created_at"/>
+    </resultMap>
+
+    <insert id="insertIgnore">
+        INSERT INTO notifications (workspace_id, user_id, source_event_id, type, payload_json)
+        VALUES (#{workspaceId}, #{userId}, #{sourceEventId}, #{type}, CAST(#{payload} AS jsonb))
+        ON CONFLICT (user_id, source_event_id) DO NOTHING
+    </insert>
+
+    <select id="findPage" resultMap="notificationMap">
+        SELECT id, workspace_id, user_id, type, payload_json, read_at, created_at
+        FROM notifications
+        WHERE user_id = #{userId}
+        ORDER BY created_at DESC, id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="count" resultType="long">
+        SELECT COUNT(*) FROM notifications WHERE user_id = #{userId}
+    </select>
+
+    <select id="countUnread" resultType="long">
+        SELECT COUNT(*) FROM notifications WHERE user_id = #{userId} AND read_at IS NULL
+    </select>
+
+    <select id="countByIdAndUser" resultType="long">
+        SELECT COUNT(*) FROM notifications WHERE id = #{id} AND user_id = #{userId}
+    </select>
+
+    <update id="markRead">
+        UPDATE notifications SET read_at = #{readAt}
+        WHERE id = #{id} AND user_id = #{userId} AND read_at IS NULL
+    </update>
+
+    <update id="markAllRead">
+        UPDATE notifications SET read_at = #{readAt}
+        WHERE user_id = #{userId} AND read_at IS NULL
+    </update>
+</mapper>

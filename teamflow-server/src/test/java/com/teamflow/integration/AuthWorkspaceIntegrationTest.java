@@ -1,11 +1,17 @@
 package com.teamflow.integration;
 
 import com.jayway.jsonpath.JsonPath;
+import com.teamflow.comment.CommentService;
+import com.teamflow.comment.dto.CreateCommentRequest;
+import com.teamflow.outbox.OutboxPublisher;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -33,6 +39,7 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 真实 PostgreSQL 容器上的接口级集成测试：Flyway 迁移、认证与租户隔离、邀请流程。
@@ -58,6 +65,15 @@ class AuthWorkspaceIntegrationTest {
 
     @Value("${local.server.port}")
     private int port;
+
+    @Autowired
+    private CommentService commentService;
+    @Autowired
+    private OutboxPublisher outboxPublisher;
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+    @Autowired
+    private TransactionTemplate transactionTemplate;
 
     @Test
     void authenticationFlowIssuesTokensAndRejectsBadCredentials() throws Exception {
@@ -279,6 +295,76 @@ class AuthWorkspaceIntegrationTest {
         }
     }
 
+    @Test
+    void commentOutboxAndNotificationAreConsistentAndIdempotent() throws Exception {
+        Account alice = registerAndLogin("it-comment");
+        Account bob = registerAndLogin("it-comment-b");
+
+        HttpResult workspace = send(alice.client(), "POST", "/api/workspaces",
+                "{\"name\":\"IT Comment\"}", alice.token(), null);
+        long workspaceId = jsonLong(workspace.body(), "$.data.id");
+        HttpResult invitation = send(alice.client(), "POST",
+                "/api/workspaces/" + workspaceId + "/invitations",
+                "{\"email\":\"%s\",\"role\":\"MEMBER\"}".formatted(bob.email()), alice.token(), null);
+        String inviteToken = json(invitation.body(), "$.data.token");
+        assertEquals(200, send(bob.client(), "POST", "/api/invitations/" + inviteToken + "/accept",
+                "{}", bob.token(), null).status());
+
+        HttpResult project = send(alice.client(), "POST", "/api/workspaces/" + workspaceId + "/projects",
+                "{\"name\":\"P\"}", alice.token(), null);
+        long projectId = jsonLong(project.body(), "$.data.id");
+        HttpResult task = send(alice.client(), "POST",
+                "/api/workspaces/" + workspaceId + "/projects/" + projectId + "/tasks",
+                "{\"title\":\"T\"}", alice.token(), null);
+        long taskId = jsonLong(task.body(), "$.data.id");
+
+        HttpResult created = send(bob.client(), "POST",
+                "/api/workspaces/" + workspaceId + "/tasks/" + taskId + "/comments",
+                "{\"content\":\"Looks good\"}", bob.token(), null);
+        assertEquals(201, created.status());
+        long commentId = jsonLong(created.body(), "$.data.id");
+
+        // 事务回滚时评论与 Outbox 都不应残留
+        transactionTemplate.execute(status -> {
+            commentService.create(workspaceId, taskId, alice.id(), new CreateCommentRequest("rollback"));
+            status.setRollbackOnly();
+            return null;
+        });
+        assertEquals(1, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM comments WHERE task_id = ?", Integer.class, taskId));
+
+        long unread = 0;
+        for (int i = 0; i < 20 && unread == 0; i++) {
+            Thread.sleep(300);
+            unread = jsonLong(send(alice.client(), "GET", "/api/notifications/unread-count",
+                    null, alice.token(), null).body(), "$.data.count");
+        }
+        assertTrue(unread >= 1);
+
+        // 重复投递不增加未读数
+        outboxPublisher.publishPending();
+        Thread.sleep(300);
+        assertEquals(unread, jsonLong(send(alice.client(), "GET", "/api/notifications/unread-count",
+                null, alice.token(), null).body(), "$.data.count"));
+
+        HttpResult notifications = send(alice.client(), "GET", "/api/notifications?page=0&size=10",
+                null, alice.token(), null);
+        long notificationId = jsonLong(notifications.body(), "$.data.items[0].id");
+        assertEquals(200, send(alice.client(), "PATCH", "/api/notifications/" + notificationId + "/read",
+                null, alice.token(), null).status());
+        assertEquals(404, send(bob.client(), "PATCH", "/api/notifications/" + notificationId + "/read",
+                null, bob.token(), null).status());
+
+        // 删除评论后列表保留占位
+        assertEquals(204, send(bob.client(), "DELETE",
+                "/api/workspaces/" + workspaceId + "/tasks/" + taskId + "/comments/" + commentId,
+                null, bob.token(), null).status());
+        HttpResult comments = send(alice.client(), "GET",
+                "/api/workspaces/" + workspaceId + "/tasks/" + taskId + "/comments",
+                null, alice.token(), null);
+        assertEquals("该评论已删除", json(comments.body(), "$.data.items[0].content"));
+    }
+
     private Account registerAndLogin(String prefix) throws Exception {
         String email = uniqueEmail(prefix);
         HttpClient client = newClient();
@@ -289,7 +375,8 @@ class AuthWorkspaceIntegrationTest {
         HttpResult login = send(client, "POST", "/api/auth/login",
                 "{\"email\":\"%s\",\"password\":\"Password123\"}".formatted(email), null, null);
         assertEquals(200, login.status());
-        return new Account(email, json(login.body(), "$.data.accessToken"), client);
+        return new Account(email, json(login.body(), "$.data.accessToken"), client,
+                jsonLong(login.body(), "$.data.user.id"));
     }
 
     private HttpClient newClient() {
@@ -364,6 +451,6 @@ class AuthWorkspaceIntegrationTest {
     private record HttpResult(int status, String body, HttpHeaders headers) {
     }
 
-    private record Account(String email, String token, HttpClient client) {
+    private record Account(String email, String token, HttpClient client, long id) {
     }
 }

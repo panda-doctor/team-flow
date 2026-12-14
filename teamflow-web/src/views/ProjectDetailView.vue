@@ -1,11 +1,14 @@
 <script setup lang="ts">
 // 项目看板：五列拖拽、任务增删改、状态机与乐观锁由后端校验，失败后重新拉取。
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { useAuthStore } from '@/stores/auth'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { canManageProjects, listMembers, type Member } from '@/api/workspaces'
 import { getProject, updateProject, type Project } from '@/api/projects'
+import { createComment, deleteComment, listComments, type Comment } from '@/api/comments'
+import { onCommentEvent, onTaskEvent } from '@/realtime/stomp'
 import {
   createTask,
   deleteTask,
@@ -20,6 +23,7 @@ import {
 
 const route = useRoute()
 const router = useRouter()
+const auth = useAuthStore()
 const workspaceStore = useWorkspaceStore()
 
 const workspaceId = computed(() => Number(route.params.workspaceId))
@@ -58,6 +62,13 @@ const historyVisible = ref(false)
 const historyLoading = ref(false)
 const historyTask = ref<Task | null>(null)
 const history = ref<{ id: number; oldStatus: string | null; newStatus: string | null; createdAt: string }[]>([])
+
+const commentVisible = ref(false)
+const commentTask = ref<Task | null>(null)
+const comments = ref<Comment[]>([])
+const commentsLoading = ref(false)
+const commentInput = ref('')
+const commentSaving = ref(false)
 
 function byPosition(left: Task, right: Task): number {
   return left.position - right.position || left.id - right.id
@@ -211,6 +222,60 @@ async function showHistory(task: Task): Promise<void> {
   }
 }
 
+async function openComments(task: Task): Promise<void> {
+  commentTask.value = task
+  commentVisible.value = true
+  await loadComments()
+}
+
+async function loadComments(): Promise<void> {
+  if (!commentTask.value) {
+    return
+  }
+  commentsLoading.value = true
+  try {
+    comments.value = (await listComments(workspaceId.value, commentTask.value.id)).items
+  } catch {
+    ElMessage.error('加载评论失败')
+  } finally {
+    commentsLoading.value = false
+  }
+}
+
+async function submitComment(): Promise<void> {
+  const task = commentTask.value
+  const content = commentInput.value.trim()
+  if (!task || !content) {
+    return
+  }
+  commentSaving.value = true
+  try {
+    await createComment(workspaceId.value, task.id, content)
+    commentInput.value = ''
+    await loadComments()
+  } catch {
+    ElMessage.error('评论发送失败')
+  } finally {
+    commentSaving.value = false
+  }
+}
+
+async function removeComment(comment: Comment): Promise<void> {
+  if (!commentTask.value) {
+    return
+  }
+  try {
+    await deleteComment(workspaceId.value, commentTask.value.id, comment.id)
+    await loadComments()
+  } catch {
+    ElMessage.error('删除评论失败，只有作者或 ADMIN 及以上可以删除')
+  }
+}
+
+function canDeleteComment(comment: Comment): boolean {
+  return comment.authorId === auth.currentUser?.id || role.value === 'OWNER' || role.value === 'ADMIN'
+}
+
 async function toggleArchive(): Promise<void> {
   if (!project.value) {
     return
@@ -226,7 +291,20 @@ async function toggleArchive(): Promise<void> {
   }
 }
 
+const offTaskEvent = onTaskEvent(() => {
+  void load()
+})
+const offCommentEvent = onCommentEvent(() => {
+  if (commentVisible.value) {
+    void loadComments()
+  }
+})
+
 onMounted(load)
+onBeforeUnmount(() => {
+  offTaskEvent()
+  offCommentEvent()
+})
 </script>
 
 <template>
@@ -281,6 +359,7 @@ onMounted(load)
             </div>
             <div class="card-actions">
               <el-button v-if="canEditTask" link size="small" @click="openEdit(task)">编辑</el-button>
+              <el-button link size="small" @click="openComments(task)">评论</el-button>
               <el-button link size="small" @click="showHistory(task)">历史</el-button>
               <el-button v-if="canManage" link size="small" type="danger" @click="removeTask(task)">删除</el-button>
             </div>
@@ -327,6 +406,40 @@ onMounted(load)
         </el-timeline>
         <el-empty v-else description="暂无状态变更" />
       </div>
+    </el-drawer>
+
+    <el-drawer v-model="commentVisible" :title="`评论：${commentTask?.title ?? ''}`" size="420px">
+      <div v-loading="commentsLoading" class="comments">
+        <el-empty v-if="comments.length === 0" description="还没有评论" />
+        <div
+          v-for="comment in comments"
+          :key="comment.id"
+          class="comment"
+          :class="{ deleted: comment.deleted }"
+        >
+          <div class="comment-head">
+            <span>{{ comment.deleted ? '已删除' : memberName(comment.authorId) }}</span>
+            <span class="comment-time">{{ new Date(comment.createdAt).toLocaleString() }}</span>
+          </div>
+          <div class="comment-content">{{ comment.content }}</div>
+          <el-button
+            v-if="!comment.deleted && canDeleteComment(comment)"
+            link
+            size="small"
+            type="danger"
+            @click="removeComment(comment)"
+          >
+            删除
+          </el-button>
+        </div>
+      </div>
+      <template #footer>
+        <div v-if="canEditTask" class="comment-input">
+          <el-input v-model="commentInput" type="textarea" :rows="2" maxlength="5000" placeholder="写下评论…" />
+          <el-button type="primary" size="small" :loading="commentSaving" @click="submitComment">发送</el-button>
+        </div>
+        <span v-else class="muted">当前角色为只读，不能发表评论</span>
+      </template>
     </el-drawer>
   </section>
 </template>
@@ -408,5 +521,38 @@ onMounted(load)
 
 .card-actions {
   margin-top: 6px;
+}
+
+.comments {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.comment {
+  border-bottom: 1px solid var(--tf-border);
+  padding-bottom: 10px;
+}
+
+.comment.deleted {
+  opacity: 0.6;
+}
+
+.comment-head {
+  display: flex;
+  justify-content: space-between;
+  color: var(--tf-muted);
+  font-size: 12px;
+}
+
+.comment-content {
+  margin: 6px 0;
+  white-space: pre-wrap;
+}
+
+.comment-input {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
 }
 </style>

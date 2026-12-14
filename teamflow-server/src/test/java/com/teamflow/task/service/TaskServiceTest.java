@@ -8,6 +8,7 @@ import com.teamflow.domain.enums.TaskStatus;
 import com.teamflow.domain.enums.WorkspaceRole;
 import com.teamflow.member.entity.WorkspaceMemberEntity;
 import com.teamflow.member.mapper.WorkspaceMemberMapper;
+import com.teamflow.outbox.OutboxService;
 import com.teamflow.project.entity.ProjectEntity;
 import com.teamflow.project.mapper.ProjectMapper;
 import com.teamflow.task.dto.CreateTaskRequest;
@@ -50,12 +51,14 @@ class TaskServiceTest {
     private WorkspaceMemberMapper memberMapper;
     @Mock
     private WorkspaceAccess access;
+    @Mock
+    private OutboxService outboxService;
 
     private TaskService service;
 
     @BeforeEach
     void setUp() {
-        service = new TaskService(taskMapper, historyMapper, projectMapper, memberMapper, access);
+        service = new TaskService(taskMapper, historyMapper, projectMapper, memberMapper, access, outboxService);
     }
 
     @Test

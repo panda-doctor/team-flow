@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.teamflow.comment.mapper.CommentMapper">
+
+    <!-- comments：任务评论，软删除后仍返回占位行 -->
+
+    <resultMap id="commentMap" type="com.teamflow.comment.entity.CommentEntity">
+        <id property="id" column="id"/>
+        <result property="workspaceId" column="workspace_id"/>
+        <result property="taskId" column="task_id"/>
+        <result property="authorId" column="author_id"/>
+        <result property="content" column="content"/>
+        <result property="deletedAt" column="deleted_at"/>
+        <result property="createdAt" column="created_at"/>
+    </resultMap>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO comments (workspace_id, task_id, author_id, content)
+        VALUES (#{workspaceId}, #{taskId}, #{authorId}, #{content})
+    </insert>
+
+    <select id="findPage" resultMap="commentMap">
+        SELECT id, workspace_id, task_id, author_id, content, deleted_at, created_at
+        FROM comments
+        WHERE workspace_id = #{workspaceId} AND task_id = #{taskId}
+        ORDER BY created_at ASC, id ASC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="count" resultType="long">
+        SELECT COUNT(*) FROM comments WHERE workspace_id = #{workspaceId} AND task_id = #{taskId}
+    </select>
+
+    <select id="findActive" resultMap="commentMap">
+        SELECT id, workspace_id, task_id, author_id, content, deleted_at, created_at
+        FROM comments
+        WHERE workspace_id = #{workspaceId} AND task_id = #{taskId} AND id = #{commentId}
+          AND deleted_at IS NULL
+    </select>
+
+    <update id="softDelete">
+        UPDATE comments SET deleted_at = now()
+        WHERE workspace_id = #{workspaceId} AND id = #{commentId} AND deleted_at IS NULL
+    </update>
+</mapper>

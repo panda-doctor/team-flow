@@ -11,6 +11,7 @@ import com.teamflow.domain.enums.TaskStatus;
 import com.teamflow.domain.enums.WorkspaceRole;
 import com.teamflow.domain.task.TaskStateMachine;
 import com.teamflow.member.mapper.WorkspaceMemberMapper;
+import com.teamflow.outbox.OutboxService;
 import com.teamflow.project.entity.ProjectEntity;
 import com.teamflow.project.mapper.ProjectMapper;
 import com.teamflow.task.dto.CreateTaskRequest;
@@ -52,14 +53,16 @@ public class TaskService {
     private final ProjectMapper projectMapper;
     private final WorkspaceMemberMapper memberMapper;
     private final WorkspaceAccess access;
+    private final OutboxService outboxService;
 
     public TaskService(TaskMapper taskMapper, TaskHistoryMapper historyMapper, ProjectMapper projectMapper,
-                       WorkspaceMemberMapper memberMapper, WorkspaceAccess access) {
+                       WorkspaceMemberMapper memberMapper, WorkspaceAccess access, OutboxService outboxService) {
         this.taskMapper = taskMapper;
         this.historyMapper = historyMapper;
         this.projectMapper = projectMapper;
         this.memberMapper = memberMapper;
         this.access = access;
+        this.outboxService = outboxService;
     }
 
     public PageResponse<TaskDto> list(Long workspaceId, Long projectId, Long userId, PageQuery page,
@@ -105,6 +108,10 @@ public class TaskService {
         task.setPosition((maxPosition == null ? 0L : maxPosition) + 1024L);
         task.setCreatedBy(userId);
         taskMapper.insert(task);
+        List<Long> recipients = request.assigneeId() == null ? List.of() : List.of(request.assigneeId());
+        outboxService.append("TASK_CREATED", workspaceId, "TASK", task.getId(), userId, recipients,
+                Map.of("message", "新任务「" + task.getTitle() + "」", "taskId", task.getId(),
+                        "title", task.getTitle(), "status", task.getStatus()));
         return TaskDto.from(requireTask(workspaceId, task.getId()));
     }
 
@@ -122,15 +129,24 @@ public class TaskService {
         if (rows == 0) {
             throwVersionConflictOrNotFound(workspaceId, taskId);
         }
+        boolean assigneeChanged = request.assigneeId() != null
+                && !request.assigneeId().equals(task.getAssigneeId());
+        List<Long> recipients = assigneeChanged ? List.of(request.assigneeId()) : List.of();
+        outboxService.append("TASK_UPDATED", workspaceId, "TASK", taskId, userId, recipients,
+                Map.of("message", assigneeChanged ? "任务「" + request.title() + "」指派给你"
+                                : "任务「" + request.title() + "」已更新",
+                        "taskId", taskId, "title", request.title(), "version", request.version() + 1));
         return TaskDto.from(requireTask(workspaceId, taskId));
     }
 
     @Transactional
     public void delete(Long workspaceId, Long taskId, Long userId) {
         access.requireAtLeast(workspaceId, userId, WorkspaceRole.MANAGER);
-        requireTask(workspaceId, taskId);
+        TaskEntity task = requireTask(workspaceId, taskId);
         // 归档项目允许删除任务用于清理，其余写操作（新建/修改/移动）在 ADR-015 中禁止
         taskMapper.softDelete(workspaceId, taskId);
+        outboxService.append("TASK_DELETED", workspaceId, "TASK", taskId, userId, List.of(),
+                Map.of("message", "任务「" + task.getTitle() + "」已删除", "taskId", taskId));
     }
 
     public List<TaskHistoryDto> history(Long workspaceId, Long taskId, Long userId) {
@@ -178,6 +194,18 @@ public class TaskService {
             history.setNewStatus(targetStatus.name());
             historyMapper.insert(history);
         }
+        List<Long> recipients = new java.util.ArrayList<>();
+        if (task.getAssigneeId() != null) {
+            recipients.add(task.getAssigneeId());
+        }
+        if (task.getCreatedBy() != null) {
+            recipients.add(task.getCreatedBy());
+        }
+        recipients.removeIf(id -> id.equals(userId));
+        outboxService.append("TASK_STATUS_CHANGED", workspaceId, "TASK", taskId, userId,
+                recipients.stream().distinct().toList(),
+                Map.of("message", "任务「" + task.getTitle() + "」状态变更为 " + targetStatus.name(),
+                        "taskId", taskId, "title", task.getTitle(), "status", targetStatus.name()));
         return TaskDto.from(requireTask(workspaceId, taskId));
     }
 
