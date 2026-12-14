@@ -381,7 +381,7 @@ class AuthWorkspaceIntegrationTest {
                 CREATE OR REPLACE FUNCTION tf_fail_notification() RETURNS trigger AS $$
                 BEGIN RAISE EXCEPTION 'forced notification failure'; END;
                 $$ LANGUAGE plpgsql
-                """;
+                """);
         jdbcTemplate.execute("""
                 CREATE TRIGGER tf_fail_notification_trg BEFORE INSERT ON notifications
                 FOR EACH ROW EXECUTE FUNCTION tf_fail_notification()
