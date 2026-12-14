@@ -712,17 +712,17 @@
 | 31 | 并发与一致性测试 | ✅ 已完成 |
 | 32 | WebSocket/STOMP 与实时恢复测试 | ✅ 已完成 |
 | 33 | 前端单元测试与 UI 状态完善 | ✅ 已完成 |
-| 34 | Playwright 端到端主流程 | ✅ 已完成（本地 Chromium，未接入 CI） |
-| 35 | 性能基线与 SQL 优化 | ✅ 已完成（60 秒本机基线，见报告） |
+| 34 | Playwright 端到端主流程 | ✅ 已完成（本地 Chromium + CI e2e job） |
+| 35 | 性能基线与 SQL 优化 | ✅ 已完成（5 分钟本机基线，见报告） |
 
 **验收证据（2026-12-14）：**
 
 - 后端 137 个测试，14 个 Testcontainers 测试（12 个 PostgreSQL 集成 + 2 个 Redis）在 CI 真实执行。
 - 新增：完整角色矩阵、跨租户 404、邀请撤销/过期、数据库复合外键与唯一约束、软删除保留、
   8 任务并发移动、双 Worker Outbox 领取、基于 JDK WebSocket 的 STOMP CONNECT/SUBSCRIBE/SEND 授权与推送。
-- 前端 17 个 Vitest（新增通知 Store：未读数、列表、已读、清空）。
+- 前端 21 个 Vitest（新增通知 Store、任务更新/移动与文档版本载荷断言）。
 - Playwright：Chromium 安装于 `D:\TestTools\playwright-browsers`，核心闭环用例 1 个 + 登录冒烟 1 个全部通过（本地 2/2）。
-- 性能基线：k6 v2.4.0（`D:\TestTools\k6`），10,000 任务 + 10,000 文档、20 VU、60 秒，P95 99.18 ms、失败率 0%；
+- 性能基线：k6 v2.4.0（`D:\TestTools\k6`），10,000 任务 + 10,000 文档、20 VU、5 分钟，P95 82.84 ms、失败率 0%；
   详见 docs/PERF_BASELINE.md 与 perf/seed.sql、perf/k6/baseline.js。
 
 ### Day 29｜1 月 11 日：Testcontainers 与数据库集成测试
@@ -793,7 +793,7 @@
 
 **模块：Vitest、Pinia、路由和组件状态**
 
-**完成状态：** ✅ 已完成（2026-12-14）｜证据：17 个前端单测（新增通知 Store），lint/typecheck/build 通过
+**完成状态：** ✅ 已完成（2026-12-14）｜证据：21 个前端单测，lint/typecheck/build 通过
 
 - 覆盖登录表单、用户/工作区 Store、路由守卫和 401 刷新处理。
 - 覆盖项目筛选、任务排序/乐观更新、状态转换、评论、通知计数和 WebSocket 事件映射。
@@ -811,7 +811,6 @@
 
 **完成状态：** ✅ 已完成（2026-12-14）｜证据：`teamflow-web/e2e/core-flow.spec.ts`、`playwright.config.ts`；本地 Playwright 2/2 通过（CI 暂未接入浏览器）
 
-**完成状态：** ⏳ 未执行｜阻塞：Playwright 浏览器未安装，CI 未接入浏览器安装步骤
 
 - 编写独立测试环境与测试账号准备脚本。
 - 自动执行注册登录、创建工作区、邀请并接受成员、创建项目和任务。
@@ -829,7 +828,6 @@
 
 **完成状态：** ✅ 已完成（2026-12-14）｜证据：`perf/seed.sql`、`perf/k6/baseline.js`、`perf/k6/result.json`、docs/PERF_BASELINE.md
 
-**完成状态：** ⏳ 未执行｜阻塞：k6 未安装，10k 基准数据未生成；已有 EXPLAIN 观察但非性能基线
 
 - 准备任务约 10,000 条、文档约 10,000 篇的基准数据（具体数据量记录实际值）。
 - 使用约 20 个虚拟用户、5 分钟稳定窗口测试任务列表、看板、任务更新、文档搜索、通知和登录刷新场景。
@@ -843,7 +841,7 @@
 
 **第五周阶段门禁：** 核心自动化测试通过；严重权限/数据一致性问题清零；性能报告和已知限制齐备。未通过时，第六周优先修复，不继续添加非必要功能。
 
-**门禁结论：✅ 已达成（2026-12-14）**。137 个后端测试（含 12 个 PostgreSQL 与 2 个 Redis 容器测试）、17 个前端单测、Playwright 主流程 2 个用例、k6 10k 数据基线与已知限制均已记录；Playwright 尚未纳入 CI，列入第六周改进项。
+**门禁结论：✅ 已达成（2026-12-14）**。137 个后端测试（含 12 个 PostgreSQL 与 2 个 Redis 容器测试）、21 个前端单测、Playwright 主流程 2 个用例（CI e2e job）、k6 5 分钟 10k 数据基线与已知限制均已记录。
 
 ---
 
@@ -1033,29 +1031,29 @@
 
 ### 源码与数据库
 
-- [ ] `teamflow-server/` 后端源码及 Maven Wrapper。
-- [ ] `teamflow-web/` 前端源码及 lockfile。
-- [ ] Flyway 迁移脚本和 ER 图。
+- [x] `teamflow-server/` 后端源码及 Maven Wrapper。
+- [x] `teamflow-web/` 前端源码及 lockfile。
+- [x] Flyway 迁移脚本和 ER 图。
 - [ ] Dockerfile、Compose、Nginx 配置和 `.env.example`。
 
 ### 功能模块
 
-- [ ] 认证、Refresh Token Rotation、会话撤销。
-- [ ] 工作区、成员、邀请和固定 RBAC。
-- [ ] 项目、任务、看板、状态机、排序和乐观锁。
-- [ ] 评论、通知、Outbox 和 WebSocket/STOMP。
-- [ ] Markdown 文档、任务关联和中文搜索 POC。
-- [ ] 审计日志、Redis 缓存和限流。
+- [x] 认证、Refresh Token Rotation、会话撤销。
+- [x] 工作区、成员、邀请和固定 RBAC。
+- [x] 项目、任务、看板、状态机、排序和乐观锁。
+- [x] 评论、通知、Outbox 和 WebSocket/STOMP。
+- [x] Markdown 文档、任务关联和中文搜索 POC。
+- [x] 审计日志、Redis 缓存和限流。
 
 ### 质量与运维
 
-- [ ] JUnit/Mockito/MockMvc 单元与接口测试。
-- [ ] Testcontainers PostgreSQL/Redis 集成测试。
+- [x] JUnit/Mockito/MockMvc 单元与接口测试。
+- [x] Testcontainers PostgreSQL/Redis 集成测试。
 - [ ] WebSocket 授权和断线恢复测试。
-- [ ] Vitest 前端单元测试。
-- [ ] Playwright 核心业务 E2E。
-- [ ] k6 性能脚本与真实性能报告。
-- [ ] GitHub Actions CI 质量门禁。
+- [x] Vitest 前端单元测试。
+- [x] Playwright 核心业务 E2E。
+- [x] k6 性能脚本与真实性能报告。
+- [x] GitHub Actions CI 质量门禁。
 - [ ] Actuator 健康检查、Micrometer 指标和结构化日志。
 - [ ] PostgreSQL 备份脚本和真实恢复演练记录。
 

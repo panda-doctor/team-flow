@@ -22,11 +22,10 @@ export default defineConfig({
       cwd: '../teamflow-server',
       url: 'http://127.0.0.1:8080/actuator/health',
       reuseExistingServer: true,
-      timeout: 180_000,
+      timeout: 300_000,
       env: {
-        DB_USERNAME: process.env.DB_USERNAME ?? 'root',
-        DB_PASSWORD: process.env.DB_PASSWORD ?? '123456',
-        REDIS_PASSWORD: process.env.REDIS_PASSWORD ?? '123456',
+        // 本地凭据由后端 dev profile 提供，CI 通过服务容器与环境变量覆盖
+        SPRING_PROFILES_ACTIVE: process.env.SPRING_PROFILES_ACTIVE ?? 'dev',
       },
     },
     {

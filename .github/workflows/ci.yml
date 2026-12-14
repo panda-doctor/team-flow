@@ -43,3 +43,49 @@ jobs:
         run: npm run test:unit
       - name: build
         run: npm run build
+
+  e2e:
+    name: e2e
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: root
+          POSTGRES_PASSWORD: "123456"
+          POSTGRES_DB: devdb
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U root -d devdb"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: teamflow-web/package-lock.json
+      - name: start redis
+        run: docker run -d --name redis-e2e -p 6379:6379 redis:7-alpine redis-server --requirepass 123456
+      - name: install web dependencies
+        working-directory: teamflow-web
+        run: npm ci
+      - name: warm backend compile
+        working-directory: teamflow-server
+        run: ./mvnw -B -DskipTests compile
+      - name: install chromium
+        working-directory: teamflow-web
+        run: npx playwright install --with-deps chromium
+      - name: e2e
+        working-directory: teamflow-web
+        run: npm run test:e2e -- --reporter=list
+        env:
+          SPRING_PROFILES_ACTIVE: dev

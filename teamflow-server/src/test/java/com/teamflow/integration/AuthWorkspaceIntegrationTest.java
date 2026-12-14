@@ -40,6 +40,7 @@ import java.util.Comparator;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -746,6 +747,7 @@ class AuthWorkspaceIntegrationTest {
         Account alice = registerAndLogin("it-ws");
         Account bob = registerAndLogin("it-ws-b");
         Account outsider = registerAndLogin("it-ws-c");
+        Account dave = registerAndLogin("it-ws-d");
         long workspaceId = jsonLong(send(alice.client(), "POST", "/api/workspaces",
                 "{\"name\":\"WS IT\"}", alice.token(), null).body(), "$.data.id");
         String inviteToken = json(send(alice.client(), "POST",
@@ -754,6 +756,12 @@ class AuthWorkspaceIntegrationTest {
                 alice.token(), null).body(), "$.data.token");
         assertEquals(200, send(bob.client(), "POST", "/api/invitations/" + inviteToken + "/accept",
                 "{}", bob.token(), null).status());
+        String daveInvite = json(send(alice.client(), "POST",
+                "/api/workspaces/" + workspaceId + "/invitations",
+                "{\"email\":\"%s\",\"role\":\"MEMBER\"}".formatted(dave.email()),
+                alice.token(), null).body(), "$.data.token");
+        assertEquals(200, send(dave.client(), "POST", "/api/invitations/" + daveInvite + "/accept",
+                "{}", dave.token(), null).status());
         long projectId = jsonLong(send(alice.client(), "POST",
                 "/api/workspaces/" + workspaceId + "/projects", "{\"name\":\"WS P\"}",
                 alice.token(), null).body(), "$.data.id");
@@ -764,12 +772,16 @@ class AuthWorkspaceIntegrationTest {
         StompClient aliceSocket = StompClient.connect(port, alice.token());
         aliceSocket.subscribe("t1", "/topic/workspaces/" + workspaceId + "/tasks");
         aliceSocket.subscribe("u1", "/user/queue/notifications");
+        Thread.sleep(300);
 
         assertEquals(201, send(alice.client(), "POST",
                 "/api/workspaces/" + workspaceId + "/projects/" + projectId + "/tasks",
                 "{\"title\":\"WS T2\"}", alice.token(), null).status());
-        assertNotNull(aliceSocket.await(frame -> frame.startsWith("MESSAGE")
-                && frame.contains("TASK_CREATED"), 10_000), "工作区成员应收到任务事件");
+        String taskEvent = aliceSocket.await(frame -> frame.startsWith("MESSAGE")
+                && frame.contains("TASK_CREATED"), 10_000);
+        assertNotNull(taskEvent, "工作区成员应收到任务事件");
+        assertFalse(taskEvent.contains("password"));
+        assertFalse(taskEvent.contains("token"));
 
         assertEquals(201, send(bob.client(), "POST",
                 "/api/workspaces/" + workspaceId + "/tasks/" + taskId + "/comments",
@@ -777,6 +789,16 @@ class AuthWorkspaceIntegrationTest {
         assertNotNull(aliceSocket.await(frame -> frame.startsWith("MESSAGE")
                 && frame.contains("destination:/user/queue/notifications"), 10_000),
                 "任务创建者应收到个人通知");
+
+        // 成员被移除后，服务端应立即关闭其既有 WebSocket 会话
+        StompClient daveSocket = StompClient.connect(port, dave.token());
+        daveSocket.subscribe("d1", "/topic/workspaces/" + workspaceId + "/tasks");
+        Thread.sleep(300);
+        assertEquals(204, send(alice.client(), "DELETE",
+                "/api/workspaces/" + workspaceId + "/members/" + dave.id(),
+                null, alice.token(), null).status());
+        assertEquals(1008, daveSocket.awaitClose(5_000));
+        daveSocket.close();
 
         assertThrows(Exception.class, () -> StompClient.connect(port, "invalid-token"));
 
@@ -883,6 +905,7 @@ class AuthWorkspaceIntegrationTest {
     private static final class StompClient implements WebSocket.Listener {
 
         private final BlockingQueue<String> frames = new LinkedBlockingQueue<>();
+        private final CompletableFuture<Integer> closedCode = new CompletableFuture<>();
         private final StringBuilder buffer = new StringBuilder();
         private WebSocket socket;
 
@@ -937,6 +960,14 @@ class AuthWorkspaceIntegrationTest {
             socket.abort();
         }
 
+        Integer awaitClose(long timeoutMs) {
+            try {
+                return closedCode.get(timeoutMs, TimeUnit.MILLISECONDS);
+            } catch (Exception ex) {
+                return null;
+            }
+        }
+
         @Override
         public void onOpen(WebSocket webSocket) {
             webSocket.request(1);
@@ -950,6 +981,12 @@ class AuthWorkspaceIntegrationTest {
                 buffer.setLength(0);
             }
             webSocket.request(1);
+            return null;
+        }
+
+        @Override
+        public CompletionStage<?> onClose(WebSocket webSocket, int statusCode, String reason) {
+            closedCode.complete(statusCode);
             return null;
         }
     }

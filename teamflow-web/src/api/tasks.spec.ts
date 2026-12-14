@@ -11,7 +11,7 @@ vi.mock('./http', () => ({
 }))
 
 import { http } from './http'
-import { listAllTasks } from './tasks'
+import { listAllTasks, moveTask, updateTask } from './tasks'
 
 const task = (id: number): Record<string, unknown> => ({
   id,
@@ -33,6 +33,8 @@ const task = (id: number): Record<string, unknown> => ({
 describe('tasks api', () => {
   beforeEach(() => {
     vi.mocked(http.get).mockReset()
+    vi.mocked(http.put).mockReset()
+    vi.mocked(http.patch).mockReset()
   })
 
   it('loads every page until total is reached', async () => {
@@ -60,5 +62,29 @@ describe('tasks api', () => {
 
     expect(await listAllTasks(1, 2)).toHaveLength(0)
     expect(vi.mocked(http.get)).toHaveBeenCalledTimes(1)
+  })
+
+  it('sends version with task update payload', async () => {
+    vi.mocked(http.put).mockResolvedValue({ data: { data: { id: 5, version: 4 } } })
+
+    await updateTask(1, 5, { title: 'Renamed', priority: 'HIGH', version: 3 })
+
+    expect(http.put).toHaveBeenCalledWith('/workspaces/1/tasks/5', {
+      title: 'Renamed',
+      priority: 'HIGH',
+      version: 3,
+    })
+  })
+
+  it('sends target status, position and version on move', async () => {
+    vi.mocked(http.patch).mockResolvedValue({ data: { data: { id: 5, status: 'IN_PROGRESS' } } })
+
+    await moveTask(1, 5, { targetStatus: 'IN_PROGRESS', targetPosition: 1024, version: 3 })
+
+    expect(http.patch).toHaveBeenCalledWith('/workspaces/1/tasks/5/move', {
+      targetStatus: 'IN_PROGRESS',
+      targetPosition: 1024,
+      version: 3,
+    })
   })
 })

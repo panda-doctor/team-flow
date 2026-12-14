@@ -53,6 +53,20 @@ npm run dev                     # http://localhost:5173，/api 与 /ws 代理到
 默认连接（可用环境变量覆盖）：`DB_HOST/DB_PORT/DB_NAME/DB_USERNAME/DB_PASSWORD`、
 `REDIS_HOST/REDIS_PORT/REDIS_PASSWORD`。
 
+基础 `application.yml` 不包含数据库/Redis 凭据：本地默认 `dev` profile 提供
+`root/123456` 与 Redis 密码 `123456` 的本机默认值（`application-dev.yml`），生产使用 `prod` profile
+必须通过 `DB_USERNAME`、`DB_PASSWORD`、`REDIS_PASSWORD` 注入；可用 `SPRING_PROFILES_ACTIVE` 切换。
+
+```bash
+# E2E（本地需 PostgreSQL/Redis 与已安装的 Chromium）
+cd teamflow-web
+$env:PLAYWRIGHT_BROWSERS_PATH = "D:\TestTools\playwright-browsers"   # 新终端需设置或写入用户环境变量
+npm run test:e2e
+
+# 性能基线（k6 位于 D:\TestTools\k6\k6-v2.4.0-windows-amd64\k6.exe）
+& "D:\TestTools\k6\k6-v2.4.0-windows-amd64\k6.exe" run --summary-export=perf/k6/result.json perf/k6/baseline.js
+```
+
 ## 容器化部署
 
 ```bash

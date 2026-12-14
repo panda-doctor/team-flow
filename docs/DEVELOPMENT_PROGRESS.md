@@ -157,15 +157,27 @@
 | Day 30 | 安全回归 | 完成 | 五角色矩阵、跨租户 404、未认证 401、伪造 assignee、邀请撤销/过期、降级即时生效 | 集成测试 + 端到端 | 并发刷新令牌未单测 |
 | Day 31 | 并发一致性 | 完成 | 8 任务并发移动、双 Worker Outbox 领取 | 集成测试 | 未做多实例压测 |
 | Day 32 | WebSocket/STOMP | 完成 | CONNECT 鉴权、跨租户订阅拒绝、SEND 拒绝、用户队列通知 | JDK WebSocket 集成测试 | 断线恢复 UI 未自动化 |
-| Day 33 | 前端单测 | 完成 | 通知 Store、文档/任务/项目 API、工作区与认证 Store | 17 个 Vitest | 组件级状态未覆盖 |
-| Day 34 | Playwright E2E | 完成 | 注册/邀请/项目/任务/看板实时同步/评论通知/文档检索/VIEWER/审计闭环 | Chromium 本地 2/2 通过 | 未接入 CI；依赖本机 PostgreSQL/Redis |
-| Day 35 | 性能基线 | 完成 | 10k 任务/10k 文档种子、k6 20 VU 60 秒混合场景、EXPLAIN | P95 99.18 ms、失败率 0% | 仅 60 秒单实例，未采集 CPU/内存 |
+| Day 33 | 前端单测 | 完成 | 通知 Store、文档/任务/项目 API、工作区与认证 Store、任务更新/移动与文档版本载荷 | 21 个 Vitest | 组件级状态未覆盖 |
+| Day 34 | Playwright E2E | 完成 | 注册/邀请/项目/任务/真实拖拽实时同步/评论通知/文档检索/VIEWER/审计闭环 | Chromium 本地 2/2 通过；CI 新增 e2e job | 本地依赖 dev 数据库 |
+| Day 35 | 性能基线 | 完成 | 10k 任务/10k 文档种子、k6 20 VU 5 分钟混合场景、EXPLAIN | P95 82.84 ms、失败率 0% | 单实例，未采集 CPU/内存 |
 
 ### 第五周门禁（已达成）
 
 - 已达成：数据库/安全/并发/实时/前端自动化测试全部通过；无未解决高危权限或一致性问题。
 - Playwright 主流程与 k6 性能基线已完成；报告与已知限制见 docs/PERF_BASELINE.md。
-- 遗留：Playwright 未接入 CI；k6 仅 60 秒本机基线；E2E 发现的文档页直达角色缺失问题已修复（DocumentsView 使用 ensureLoaded）。
+- 已补：Playwright 浏览器路径写入用户环境变量并新增 CI `e2e` job；k6 完成 5 分钟基线；E2E 发现的文档页直达角色缺失已修复。
+
+### 第五周审查与修复（2026-12-14）
+
+| 级别 | 问题 | 处理 |
+|---|---|---|
+| P1 | application*.yml 硬编码数据库/Redis 凭据 | 基础配置改回环境变量占位符，本地默认值移入 `application-dev.yml`；生产保持 `prod` profile 环境变量注入 |
+| P2 | 计划文档 Day 34/35 同时存在完成与未执行 | 删除过期 `⏳` 行，勾选相应验收清单 |
+| P2 | Playwright 浏览器路径未持久化、E2E 未进 CI | 写入用户级 `PLAYWRIGHT_BROWSERS_PATH`，补 README/TESTING 命令；CI 新增 `e2e` job（独立 PostgreSQL/Redis + Chromium） |
+| P2 | k6 仅 60 秒、失败率阈值宽松 | 改为 5 分钟实测，阈值收紧为 `<1%`，报告与计划同步 |
+| P2 | E2E 使用合成拖拽、VIEWER 断言过宽、数据堆积 | 改为 `dragTo` 真实拖拽、精确 403、结束时软删工作区、配置不再内置凭据 |
+| P2 | 前端单测缺少更新/迁移载荷覆盖 | 新增任务更新/移动与文档版本载荷测试，单测增至 21 |
+| P2 | STOMP 未覆盖移除成员关闭会话与敏感字段 | 新增成员移除后 1008 关闭断言、事件 payload 敏感词检查、订阅后短等待 |
 
 | 项 | 影响 | 临时方案 |
 |---|---|---|

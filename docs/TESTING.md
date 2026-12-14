@@ -278,7 +278,19 @@ Testcontainers 2.x 的模块坐标带 `testcontainers-` 前缀（如 `testcontai
 10. 查看任务历史和审计记录。
 11. 使用 VIEWER 尝试编辑，验证 UI 与后端均正确阻止。
 
-E2E 使用独立测试环境与测试账号，不连接生产数据库。
+本地运行：
+
+```bash
+cd teamflow-web
+# Chromium 已安装到 D:\TestTools\playwright-browsers；新终端需设置（或写入用户环境变量）
+# PowerShell: $env:PLAYWRIGHT_BROWSERS_PATH = "D:\TestTools\playwright-browsers"
+npm run test:e2e
+```
+
+- 本地使用 `dev` profile 与 dev 数据库，测试数据使用唯一邮箱/名称并在结束时软删除工作区，不连接生产库；
+- CI 的 `e2e` job 使用独立 `postgres:17` 服务容器与带密码的 Redis 容器，自动安装 Chromium；
+- 测试优先使用角色/文本定位；`.el-dialog` 等 Element Plus 内部 class 仅在无稳定角色可用时使用；
+- 拖拽使用 Playwright `dragTo` 真实鼠标操作，不再手工 `dispatchEvent`。
 
 ## 11. 性能测试
 
@@ -310,6 +322,9 @@ E2E 使用独立测试环境与测试账号，不连接生产数据库。
 
 压力测试不得在生产环境未经授权执行。
 
+实际执行：`perf/seed.sql` 生成 10,000 任务 + 10,000 文档；`perf/k6/baseline.js` 以 20 VU 运行 5 分钟，
+结果见 `docs/PERF_BASELINE.md`。阈值 `http_req_failed < 1%`；性能目标只按实测报告，不预置通过线。
+
 ## 12. 自动化测试命令
 
 最终命令以仓库 `pom.xml`、Maven Wrapper、`package.json` 中实际脚本为准。建议提供以下脚本别名：
@@ -331,7 +346,11 @@ npm run test:unit
 npm run build
 
 # Playwright E2E
-npx playwright test
+$env:PLAYWRIGHT_BROWSERS_PATH = "D:\TestTools\playwright-browsers"
+npm run test:e2e
+
+# k6 性能基线
+& "D:\TestTools\k6\k6-v2.4.0-windows-amd64\k6.exe" run --summary-export=perf/k6/result.json perf/k6/baseline.js
 ```
 
 Windows 环境使用 `mvnw.cmd`，并通过项目文档统一命令说明。
@@ -345,6 +364,7 @@ Pull Request 至少执行：
 - 前端 lint、Vitest 和 build。
 - 关键权限测试。
 - 数据库迁移验证。
+- `e2e` job：独立 PostgreSQL/Redis 容器 + Chromium，运行 Playwright 主流程。
 
 主分支发布前还应执行核心 Playwright E2E、容器镜像构建和部署健康检查。
 

@@ -99,16 +99,9 @@ test('核心业务闭环：注册/邀请/看板/评论/文档/检索/权限/审�
   // 5. B 打开看板，A 同列/跨列拖拽，B 应实时看到状态变化
   await bobPage.goto(boardUrl)
   await expect(bobPage.locator('.card').filter({ hasText: 'E2E 任务 A' })).toBeVisible()
-  await alicePage.evaluate(() => {
-    const cards = Array.from(document.querySelectorAll('.card'))
-    const card = cards.find((element) => element.textContent?.includes('E2E 任务 A'))
-    const columns = Array.from(document.querySelectorAll('.column'))
-    const target = columns.find((element) => element.textContent?.includes('进行中'))
-    if (!card || !target) throw new Error('card or column not found')
-    card.dispatchEvent(new Event('dragstart', { bubbles: true }))
-    target.dispatchEvent(new Event('dragover', { bubbles: true, cancelable: true }))
-    target.dispatchEvent(new Event('drop', { bubbles: true, cancelable: true }))
-  })
+  const aliceCard = alicePage.locator('.card').filter({ hasText: 'E2E 任务 A' })
+  const inProgressColumn = alicePage.locator('.column').filter({ hasText: '进行中' })
+  await aliceCard.dragTo(inProgressColumn)
   await expect(bobPage.locator('.column').filter({ hasText: '进行中' }).locator('.card').filter({ hasText: 'E2E 任务 A' }))
     .toBeVisible({ timeout: 15_000 })
 
@@ -158,7 +151,7 @@ test('核心业务闭环：注册/邀请/看板/评论/文档/检索/权限/审�
     headers: { Authorization: `Bearer ${carolToken}` },
     data: { title: 'viewer forbidden' },
   })
-  expect([403, 404]).toContain(denied.status())
+  expect(denied.status()).toBe(403)
 
   // 9. 审计：OWNER 可读，MEMBER 403，包含文档创建记录
   const audit = await request.get(`${API}/api/workspaces/${workspaceId}/audit-logs?page=0&size=50`, {
@@ -170,6 +163,12 @@ test('核心业务闭环：注册/邀请/看板/评论/文档/检索/权限/审�
     headers: { Authorization: `Bearer ${await apiLogin(request, bobEmail)}` },
   })
   expect(forbiddenAudit.status()).toBe(403)
+
+  // 清理本次 E2E 工作区（软删除，避免测试数据持续堆积）
+  const cleanup = await request.delete(`${API}/api/workspaces/${workspaceId}`, {
+    headers: { Authorization: `Bearer ${aliceToken}` },
+  })
+  expect([204, 404]).toContain(cleanup.status())
 
   await aliceContext.close()
   await bobContext.close()

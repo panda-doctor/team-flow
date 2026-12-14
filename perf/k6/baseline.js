@@ -23,8 +23,8 @@ export const options = {
   },
   summaryTrendStats: ['avg', 'min', 'med', 'p(90)', 'p(95)', 'p(99)', 'max'],
   thresholds: {
-    // 仅设置宽松失败率护栏；性能目标按实际结果报告，不预置通过线
-    http_req_failed: ['rate<0.10'],
+    // 失败率护栏：错误率必须低于 1%；性能目标按实际结果报告，不预置通过线
+    http_req_failed: ['rate<0.01'],
   },
 }
 

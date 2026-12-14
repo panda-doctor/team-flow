@@ -1,3 +1,12 @@
+spring:
+  # 本地开发 profile：默认连接 WSL 中的 PostgreSQL 17 与 Redis 7（仅用于本机，不要用于生产）
+  datasource:
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:123456}
+  data:
+    redis:
+      password: ${REDIS_PASSWORD:123456}
+
 logging:
   level:
     # Mapper 接口所在包：MyBatis 以 Mapper 全限定名为 logger 输出 SQL 与参数
