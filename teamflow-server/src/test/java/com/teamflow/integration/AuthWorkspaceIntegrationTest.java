@@ -4,11 +4,13 @@ import com.jayway.jsonpath.JsonPath;
 import com.teamflow.comment.CommentService;
 import com.teamflow.comment.dto.CreateCommentRequest;
 import com.teamflow.outbox.OutboxPublisher;
+import com.teamflow.outbox.mapper.OutboxMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -24,21 +26,32 @@ import java.net.http.HttpClient;
 import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.WebSocket;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -74,6 +87,8 @@ class AuthWorkspaceIntegrationTest {
     private JdbcTemplate jdbcTemplate;
     @Autowired
     private TransactionTemplate transactionTemplate;
+    @Autowired
+    private OutboxMapper outboxMapper;
 
     @Test
     void authenticationFlowIssuesTokensAndRejectsBadCredentials() throws Exception {
@@ -477,6 +492,305 @@ class AuthWorkspaceIntegrationTest {
                 "/api/workspaces/" + workspaceId + "/documents/" + documentId, null, alice.token(), null).status());
     }
 
+    @Test
+    void roleMatrixTenantIsolationAndInvitationGuards() throws Exception {
+        Account owner = registerAndLogin("it-role-owner");
+        Account admin = registerAndLogin("it-role-admin");
+        Account manager = registerAndLogin("it-role-manager");
+        Account member = registerAndLogin("it-role-member");
+        Account viewer = registerAndLogin("it-role-viewer");
+        Account outsider = registerAndLogin("it-role-out");
+
+        long workspaceId = jsonLong(send(owner.client(), "POST", "/api/workspaces",
+                "{\"name\":\"RBAC\"}", owner.token(), null).body(), "$.data.id");
+        for (Account account : List.of(admin, manager, member, viewer)) {
+            String role = account == admin ? "ADMIN" : account == manager ? "MANAGER"
+                    : account == member ? "MEMBER" : "VIEWER";
+            String token = json(send(owner.client(), "POST",
+                    "/api/workspaces/" + workspaceId + "/invitations",
+                    "{\"email\":\"%s\",\"role\":\"%s\"}".formatted(account.email(), role),
+                    owner.token(), null).body(), "$.data.token");
+            assertEquals(200, send(account.client(), "POST", "/api/invitations/" + token + "/accept",
+                    "{}", account.token(), null).status());
+        }
+
+        String projectBody = "{\"name\":\"RBAC P\"}";
+        assertEquals(201, send(admin.client(), "POST",
+                "/api/workspaces/" + workspaceId + "/projects", projectBody, admin.token(), null).status());
+        assertEquals(201, send(manager.client(), "POST",
+                "/api/workspaces/" + workspaceId + "/projects", "{\"name\":\"M P\"}", manager.token(), null).status());
+        assertEquals(403, send(member.client(), "POST",
+                "/api/workspaces/" + workspaceId + "/projects", "{\"name\":\"M\"}", member.token(), null).status());
+        assertEquals(403, send(viewer.client(), "POST",
+                "/api/workspaces/" + workspaceId + "/projects", "{\"name\":\"V\"}", viewer.token(), null).status());
+
+        long projectId = jsonLong(send(owner.client(), "POST",
+                "/api/workspaces/" + workspaceId + "/projects", projectBody, owner.token(), null).body(), "$.data.id");
+        long taskId = jsonLong(send(member.client(), "POST",
+                "/api/workspaces/" + workspaceId + "/projects/" + projectId + "/tasks",
+                "{\"title\":\"RBAC T\"}", member.token(), null).body(), "$.data.id");
+        assertEquals(403, send(viewer.client(), "POST",
+                "/api/workspaces/" + workspaceId + "/projects/" + projectId + "/tasks",
+                "{\"title\":\"V T\"}", viewer.token(), null).status());
+        assertEquals(201, send(member.client(), "POST",
+                "/api/workspaces/" + workspaceId + "/tasks/" + taskId + "/comments",
+                "{\"content\":\"member comment\"}", member.token(), null).status());
+        assertEquals(403, send(viewer.client(), "POST",
+                "/api/workspaces/" + workspaceId + "/tasks/" + taskId + "/comments",
+                "{\"content\":\"viewer comment\"}", viewer.token(), null).status());
+
+        assertEquals(200, send(owner.client(), "GET",
+                "/api/workspaces/" + workspaceId + "/audit-logs", null, owner.token(), null).status());
+        assertEquals(200, send(admin.client(), "GET",
+                "/api/workspaces/" + workspaceId + "/audit-logs", null, admin.token(), null).status());
+        assertEquals(403, send(manager.client(), "GET",
+                "/api/workspaces/" + workspaceId + "/audit-logs", null, manager.token(), null).status());
+        assertEquals(403, send(viewer.client(), "POST",
+                "/api/workspaces/" + workspaceId + "/documents", "{\"title\":\"V doc\"}", viewer.token(), null).status());
+        assertEquals(200, send(viewer.client(), "GET",
+                "/api/workspaces/" + workspaceId + "/documents", null, viewer.token(), null).status());
+
+        // 跨租户统一 404；未认证 401
+        assertEquals(404, send(outsider.client(), "GET",
+                "/api/workspaces/" + workspaceId, null, outsider.token(), null).status());
+        assertEquals(404, send(outsider.client(), "GET",
+                "/api/workspaces/" + workspaceId + "/projects/" + projectId, null, outsider.token(), null).status());
+        assertEquals(401, send(HttpClient.newHttpClient(), "GET",
+                "/api/workspaces/" + workspaceId, null, null, null).status());
+
+        // 伪造 assigneeId 不能绕过成员校验
+        assertEquals(400, send(member.client(), "PUT",
+                "/api/workspaces/" + workspaceId + "/tasks/" + taskId,
+                "{\"title\":\"RBAC T\",\"assigneeId\":%d,\"priority\":\"MEDIUM\",\"version\":0}"
+                        .formatted(outsider.id()), member.token(), null).status());
+
+        // 撤销后接受、过期后接受、重复接受
+        Account revokedUser = registerAndLogin("it-role-revoked");
+        HttpResult revokedInvitation = send(owner.client(), "POST",
+                "/api/workspaces/" + workspaceId + "/invitations",
+                "{\"email\":\"%s\",\"role\":\"MEMBER\"}".formatted(revokedUser.email()),
+                owner.token(), null);
+        String revokedToken = json(revokedInvitation.body(), "$.data.token");
+        long revokedInvitationId = jsonLong(revokedInvitation.body(), "$.data.id");
+        assertEquals(204, send(owner.client(), "DELETE",
+                "/api/workspaces/" + workspaceId + "/invitations/" + revokedInvitationId,
+                null, owner.token(), null).status());
+        assertEquals(409, send(revokedUser.client(), "POST", "/api/invitations/" + revokedToken + "/accept",
+                "{}", revokedUser.token(), null).status());
+
+        Account expiredUser = registerAndLogin("it-role-expired");
+        String expiredToken = json(send(owner.client(), "POST",
+                "/api/workspaces/" + workspaceId + "/invitations",
+                "{\"email\":\"%s\",\"role\":\"MEMBER\"}".formatted(expiredUser.email()),
+                owner.token(), null).body(), "$.data.token");
+        jdbcTemplate.update("UPDATE workspace_invitations SET expires_at = now() - interval '1 day' WHERE token_hash = ?",
+                com.teamflow.common.crypto.Tokens.sha256Hex(expiredToken));
+        assertEquals(409, send(expiredUser.client(), "POST", "/api/invitations/" + expiredToken + "/accept",
+                "{}", expiredUser.token(), null).status());
+
+        // 降级后立即失去写权限，恢复后立即恢复
+        assertEquals(200, send(owner.client(), "PATCH",
+                "/api/workspaces/" + workspaceId + "/members/" + member.id(),
+                "{\"role\":\"VIEWER\"}", owner.token(), null).status());
+        assertEquals(403, send(member.client(), "POST",
+                "/api/workspaces/" + workspaceId + "/projects/" + projectId + "/tasks",
+                "{\"title\":\"after demote\"}", member.token(), null).status());
+        assertEquals(200, send(owner.client(), "PATCH",
+                "/api/workspaces/" + workspaceId + "/members/" + member.id(),
+                "{\"role\":\"MEMBER\"}", owner.token(), null).status());
+        assertEquals(201, send(member.client(), "POST",
+                "/api/workspaces/" + workspaceId + "/projects/" + projectId + "/tasks",
+                "{\"title\":\"after restore\"}", member.token(), null).status());
+    }
+
+    @Test
+    void databaseConstraintsAndSoftDeleteAreEnforced() throws Exception {
+        Account alice = registerAndLogin("it-db-a");
+        Account bob = registerAndLogin("it-db-b");
+        long workspaceA = jsonLong(send(alice.client(), "POST", "/api/workspaces",
+                "{\"name\":\"DB A\"}", alice.token(), null).body(), "$.data.id");
+        long workspaceB = jsonLong(send(bob.client(), "POST", "/api/workspaces",
+                "{\"name\":\"DB B\"}", bob.token(), null).body(), "$.data.id");
+        long projectA = jsonLong(send(alice.client(), "POST",
+                "/api/workspaces/" + workspaceA + "/projects", "{\"name\":\"P A\"}",
+                alice.token(), null).body(), "$.data.id");
+        long projectB = jsonLong(send(bob.client(), "POST",
+                "/api/workspaces/" + workspaceB + "/projects", "{\"name\":\"P B\"}",
+                bob.token(), null).body(), "$.data.id");
+        long taskA = jsonLong(send(alice.client(), "POST",
+                "/api/workspaces/" + workspaceA + "/projects/" + projectA + "/tasks",
+                "{\"title\":\"T A\"}", alice.token(), null).body(), "$.data.id");
+        long docB = jsonLong(send(bob.client(), "POST",
+                "/api/workspaces/" + workspaceB + "/documents", "{\"title\":\"D B\"}",
+                bob.token(), null).body(), "$.data.id");
+
+        // 复合外键：跨工作区任务-项目、任务-文档均被数据库拒绝
+        assertThrows(DataIntegrityViolationException.class, () -> jdbcTemplate.update("""
+                INSERT INTO tasks (workspace_id, project_id, title, status, priority, position, created_by)
+                VALUES (?, ?, 'bad', 'TODO', 'MEDIUM', 1024, ?)
+                """, workspaceA, projectB, alice.id()));
+        assertThrows(DataIntegrityViolationException.class, () -> jdbcTemplate.update("""
+                INSERT INTO task_documents (workspace_id, task_id, document_id) VALUES (?, ?, ?)
+                """, workspaceA, taskA, docB));
+
+        // 通知唯一约束
+        UUID eventId = UUID.randomUUID();
+        jdbcTemplate.update("""
+                INSERT INTO notifications (workspace_id, user_id, source_event_id, type)
+                VALUES (?, ?, ?, 'COMMENT_ADDED')
+                """, workspaceA, alice.id(), eventId);
+        assertThrows(DataIntegrityViolationException.class, () -> jdbcTemplate.update("""
+                INSERT INTO notifications (workspace_id, user_id, source_event_id, type)
+                VALUES (?, ?, ?, 'COMMENT_ADDED')
+                """, workspaceA, alice.id(), eventId));
+
+        // 软删除：行保留但默认查询不可见
+        long documentId = jsonLong(send(alice.client(), "POST",
+                "/api/workspaces/" + workspaceA + "/documents", "{\"title\":\"soft\"}",
+                alice.token(), null).body(), "$.data.id");
+        assertEquals(204, send(alice.client(), "DELETE",
+                "/api/workspaces/" + workspaceA + "/documents/" + documentId, null, alice.token(), null).status());
+        assertEquals(404, send(alice.client(), "GET",
+                "/api/workspaces/" + workspaceA + "/documents/" + documentId, null, alice.token(), null).status());
+        assertEquals(1, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM documents WHERE workspace_id = ? AND id = ? AND deleted_at IS NOT NULL",
+                Integer.class, workspaceA, documentId));
+
+        List<String> indexes = jdbcTemplate.queryForList(
+                "SELECT indexname FROM pg_indexes WHERE schemaname = 'public'", String.class);
+        assertTrue(indexes.contains("idx_document_title_trgm"));
+        assertTrue(indexes.contains("idx_document_content_trgm"));
+        assertTrue(indexes.contains("idx_audit_workspace_time"));
+        assertTrue(indexes.contains("idx_outbox_pending"));
+        assertFalse(indexes.contains("idx_document_search_fts"));
+        Integer migrations = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM flyway_schema_history WHERE success", Integer.class);
+        assertEquals(6, migrations);
+    }
+
+    @Test
+    void concurrentMovesAndOutboxClaimsStayConsistent() throws Exception {
+        Account alice = registerAndLogin("it-conc-week5");
+        long workspaceId = jsonLong(send(alice.client(), "POST", "/api/workspaces",
+                "{\"name\":\"W5\"}", alice.token(), null).body(), "$.data.id");
+        long projectId = jsonLong(send(alice.client(), "POST",
+                "/api/workspaces/" + workspaceId + "/projects", "{\"name\":\"W5 P\"}",
+                alice.token(), null).body(), "$.data.id");
+        List<long[]> tasks = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            HttpResult task = send(alice.client(), "POST",
+                    "/api/workspaces/" + workspaceId + "/projects/" + projectId + "/tasks",
+                    "{\"title\":\"C " + i + "\"}", alice.token(), null);
+            tasks.add(new long[]{jsonLong(task.body(), "$.data.id"), jsonLong(task.body(), "$.data.version")});
+        }
+        ExecutorService pool = Executors.newFixedThreadPool(8);
+        CountDownLatch start = new CountDownLatch(1);
+        List<java.util.concurrent.Future<Integer>> futures = new ArrayList<>();
+        for (long[] task : tasks) {
+            futures.add(pool.submit(() -> {
+                start.await();
+                return send(alice.client(), "PATCH",
+                        "/api/workspaces/" + workspaceId + "/tasks/" + task[0] + "/move",
+                        "{\"targetStatus\":\"IN_PROGRESS\",\"targetPosition\":1024,\"version\":%d}"
+                                .formatted(task[1]), alice.token(), null).status();
+            }));
+        }
+        start.countDown();
+        for (var future : futures) {
+            assertEquals(200, future.get(15, TimeUnit.SECONDS));
+        }
+        pool.shutdownNow();
+
+        HttpResult board = send(alice.client(), "GET",
+                "/api/workspaces/" + workspaceId + "/projects/" + projectId + "/tasks?status=IN_PROGRESS&size=100",
+                null, alice.token(), null);
+        assertEquals(8, jsonLong(board.body(), "$.data.total"));
+        List<Integer> positions = JsonPath.read(board.body(), "$.data.items[*].position");
+        assertEquals(8, new HashSet<>(positions).size());
+
+        // 两个 Worker 同时领取：租约 + SKIP LOCKED 保证事件不重复
+        for (int i = 0; i < 10; i++) {
+            jdbcTemplate.update("""
+                    INSERT INTO outbox_events (event_id, workspace_id, event_type, aggregate_id, payload, status, next_attempt_at)
+                    VALUES (gen_random_uuid(), ?, 'TASK_CREATED', 1, '{"bench":true}'::jsonb, 'PENDING', now() + interval '30 minutes')
+                    """, workspaceId);
+        }
+        Instant claimAt = Instant.now().plusSeconds(3600);
+        ExecutorService claimPool = Executors.newFixedThreadPool(2);
+        CountDownLatch claimStart = new CountDownLatch(1);
+        List<java.util.concurrent.Future<List<Long>>> claims = new ArrayList<>();
+        for (int i = 0; i < 2; i++) {
+            claims.add(claimPool.submit(() -> {
+                claimStart.await();
+                return transactionTemplate.execute(status -> outboxMapper
+                        .claimBatch(claimAt, claimAt.plusSeconds(30), 8).stream()
+                        .map(event -> event.getId())
+                        .toList());
+            }));
+        }
+        claimStart.countDown();
+        List<Long> first = claims.get(0).get(15, TimeUnit.SECONDS);
+        List<Long> second = claims.get(1).get(15, TimeUnit.SECONDS);
+        claimPool.shutdownNow();
+        Set<Long> union = new HashSet<>(first);
+        union.addAll(second);
+        assertEquals(10, union.size());
+        assertEquals(0, first.stream().filter(second::contains).count());
+        jdbcTemplate.update("DELETE FROM outbox_events WHERE payload = '{\"bench\":true}'::jsonb");
+    }
+
+    @Test
+    void stompAuthorizationAndDelivery() throws Exception {
+        Account alice = registerAndLogin("it-ws");
+        Account bob = registerAndLogin("it-ws-b");
+        Account outsider = registerAndLogin("it-ws-c");
+        long workspaceId = jsonLong(send(alice.client(), "POST", "/api/workspaces",
+                "{\"name\":\"WS IT\"}", alice.token(), null).body(), "$.data.id");
+        String inviteToken = json(send(alice.client(), "POST",
+                "/api/workspaces/" + workspaceId + "/invitations",
+                "{\"email\":\"%s\",\"role\":\"MEMBER\"}".formatted(bob.email()),
+                alice.token(), null).body(), "$.data.token");
+        assertEquals(200, send(bob.client(), "POST", "/api/invitations/" + inviteToken + "/accept",
+                "{}", bob.token(), null).status());
+        long projectId = jsonLong(send(alice.client(), "POST",
+                "/api/workspaces/" + workspaceId + "/projects", "{\"name\":\"WS P\"}",
+                alice.token(), null).body(), "$.data.id");
+        long taskId = jsonLong(send(alice.client(), "POST",
+                "/api/workspaces/" + workspaceId + "/projects/" + projectId + "/tasks",
+                "{\"title\":\"WS T\"}", alice.token(), null).body(), "$.data.id");
+
+        StompClient aliceSocket = StompClient.connect(port, alice.token());
+        aliceSocket.subscribe("t1", "/topic/workspaces/" + workspaceId + "/tasks");
+        aliceSocket.subscribe("u1", "/user/queue/notifications");
+
+        assertEquals(201, send(alice.client(), "POST",
+                "/api/workspaces/" + workspaceId + "/projects/" + projectId + "/tasks",
+                "{\"title\":\"WS T2\"}", alice.token(), null).status());
+        assertNotNull(aliceSocket.await(frame -> frame.startsWith("MESSAGE")
+                && frame.contains("TASK_CREATED"), 10_000), "工作区成员应收到任务事件");
+
+        assertEquals(201, send(bob.client(), "POST",
+                "/api/workspaces/" + workspaceId + "/tasks/" + taskId + "/comments",
+                "{\"content\":\"realtime\"}", bob.token(), null).status());
+        assertNotNull(aliceSocket.await(frame -> frame.startsWith("MESSAGE")
+                && frame.contains("destination:/user/queue/notifications"), 10_000),
+                "任务创建者应收到个人通知");
+
+        assertThrows(Exception.class, () -> StompClient.connect(port, "invalid-token"));
+
+        StompClient outsiderSocket = StompClient.connect(port, outsider.token());
+        outsiderSocket.subscribe("x1", "/topic/workspaces/" + workspaceId + "/tasks");
+        assertNotNull(outsiderSocket.await(frame -> frame.startsWith("ERROR"), 5_000),
+                "非成员订阅应被拒绝");
+
+        aliceSocket.send("SEND", Map.of("destination", "/topic/workspaces/" + workspaceId + "/tasks"), "{}");
+        assertNotNull(aliceSocket.await(frame -> frame.startsWith("ERROR"), 5_000),
+                "客户端向 topic 发送应被拒绝");
+
+        aliceSocket.close();
+        outsiderSocket.close();
+    }
+
     private Account registerAndLogin(String prefix) throws Exception {
         String email = uniqueEmail(prefix);
         HttpClient client = newClient();
@@ -561,6 +875,81 @@ class AuthWorkspaceIntegrationTest {
     }
 
     private record HttpResult(int status, String body, HttpHeaders headers) {
+    }
+
+    /** 最小 STOMP 客户端：JDK WebSocket 直接发送帧，用于验证 CONNECT/SUBSCRIBE/SEND 授权与推送。 */
+    private static final class StompClient implements WebSocket.Listener {
+
+        private final BlockingQueue<String> frames = new LinkedBlockingQueue<>();
+        private final StringBuilder buffer = new StringBuilder();
+        private WebSocket socket;
+
+        static StompClient connect(int port, String token) throws Exception {
+            StompClient client = new StompClient();
+            client.socket = HttpClient.newHttpClient()
+                    .newWebSocketBuilder()
+                    .connectTimeout(Duration.ofSeconds(5))
+                    .buildAsync(URI.create("ws://127.0.0.1:" + port + "/ws"), client)
+                    .get(5, TimeUnit.SECONDS);
+            client.send("CONNECT", Map.of("accept-version", "1.2", "host", "localhost",
+                    "Authorization", "Bearer " + token), "");
+            String connected = client.await(frame -> frame.startsWith("CONNECTED"), 5_000);
+            if (connected == null) {
+                client.close();
+                throw new IllegalStateException("STOMP CONNECT rejected");
+            }
+            return client;
+        }
+
+        void subscribe(String id, String destination) throws Exception {
+            send("SUBSCRIBE", Map.of("id", id, "destination", destination), "");
+        }
+
+        void send(String command, Map<String, String> headers, String body) throws Exception {
+            StringBuilder text = new StringBuilder(command).append('\n');
+            headers.forEach((key, value) -> text.append(key).append(':').append(value).append('\n'));
+            text.append('\n').append(body).append('\0');
+            socket.sendText(text.toString(), true).get(5, TimeUnit.SECONDS);
+        }
+
+        String await(Predicate<String> predicate, long timeoutMs) throws InterruptedException {
+            long deadline = System.currentTimeMillis() + timeoutMs;
+            while (System.currentTimeMillis() < deadline) {
+                String frame = frames.poll(deadline - System.currentTimeMillis(), TimeUnit.MILLISECONDS);
+                if (frame == null) {
+                    break;
+                }
+                if (predicate.test(frame)) {
+                    return frame;
+                }
+            }
+            return null;
+        }
+
+        void close() {
+            try {
+                socket.sendClose(WebSocket.NORMAL_CLOSURE, "bye").get(2, TimeUnit.SECONDS);
+            } catch (Exception ignored) {
+                // 关闭失败不影响断言
+            }
+            socket.abort();
+        }
+
+        @Override
+        public void onOpen(WebSocket webSocket) {
+            webSocket.request(1);
+        }
+
+        @Override
+        public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
+            buffer.append(data);
+            if (last) {
+                frames.add(buffer.toString());
+                buffer.setLength(0);
+            }
+            webSocket.request(1);
+            return null;
+        }
     }
 
     private record Account(String email, String token, HttpClient client, long id) {
