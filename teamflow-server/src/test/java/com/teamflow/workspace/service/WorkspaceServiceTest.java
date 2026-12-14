@@ -1,6 +1,7 @@
 package com.teamflow.workspace.service;
 
 import com.teamflow.common.error.BusinessException;
+import com.teamflow.audit.AuditService;
 import com.teamflow.common.error.ErrorCode;
 import com.teamflow.domain.enums.WorkspaceRole;
 import com.teamflow.member.entity.WorkspaceMemberEntity;
@@ -12,6 +13,7 @@ import com.teamflow.workspace.dto.WorkspaceDto;
 import com.teamflow.workspace.entity.WorkspaceEntity;
 import com.teamflow.workspace.mapper.WorkspaceMapper;
 import com.teamflow.workspace.security.WorkspaceAccess;
+import com.teamflow.workspace.cache.MemberRoleCache;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -40,12 +42,16 @@ class WorkspaceServiceTest {
     private WorkspaceMemberMapper memberMapper;
     @Mock
     private WorkspaceAccess access;
+    @Mock
+    private AuditService auditService;
+    @Mock
+    private MemberRoleCache memberRoleCache;
 
     private WorkspaceService service;
 
     @BeforeEach
     void setUp() {
-        service = new WorkspaceService(workspaceMapper, memberMapper, access);
+        service = new WorkspaceService(workspaceMapper, memberMapper, access, auditService, memberRoleCache);
     }
 
     @Test

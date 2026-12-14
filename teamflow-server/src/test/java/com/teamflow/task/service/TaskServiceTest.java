@@ -1,6 +1,7 @@
 package com.teamflow.task.service;
 
 import com.teamflow.common.error.BusinessException;
+import com.teamflow.audit.AuditService;
 import com.teamflow.common.error.ErrorCode;
 import com.teamflow.common.paging.PageQuery;
 import com.teamflow.domain.enums.TaskPriority;
@@ -53,12 +54,15 @@ class TaskServiceTest {
     private WorkspaceAccess access;
     @Mock
     private OutboxService outboxService;
+    @Mock
+    private AuditService auditService;
 
     private TaskService service;
 
     @BeforeEach
     void setUp() {
-        service = new TaskService(taskMapper, historyMapper, projectMapper, memberMapper, access, outboxService);
+        service = new TaskService(taskMapper, historyMapper, projectMapper, memberMapper, access, outboxService,
+                auditService);
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.teamflow.invitation.service;
 
 import com.teamflow.common.error.BusinessException;
+import com.teamflow.audit.AuditService;
 import com.teamflow.common.error.ErrorCode;
 import com.teamflow.domain.enums.WorkspaceRole;
 import com.teamflow.invitation.dto.CreateInvitationRequest;
@@ -13,6 +14,7 @@ import com.teamflow.user.entity.UserEntity;
 import com.teamflow.user.mapper.UserMapper;
 import com.teamflow.workspace.entity.WorkspaceEntity;
 import com.teamflow.workspace.security.WorkspaceAccess;
+import com.teamflow.workspace.cache.MemberRoleCache;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -44,12 +46,17 @@ class InvitationServiceTest {
     private UserMapper userMapper;
     @Mock
     private WorkspaceAccess access;
+    @Mock
+    private AuditService auditService;
+    @Mock
+    private MemberRoleCache memberRoleCache;
 
     private InvitationService service;
 
     @BeforeEach
     void setUp() {
-        service = new InvitationService(invitationMapper, memberMapper, userMapper, access);
+        service = new InvitationService(invitationMapper, memberMapper, userMapper, access, auditService,
+                memberRoleCache);
     }
 
     @Test

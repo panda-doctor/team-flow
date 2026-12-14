@@ -91,9 +91,11 @@ public class OutboxPublisher {
                 "actorId", actorId == null ? 0 : actorId,
                 "occurredAt", event.getCreatedAt() == null ? Instant.now().toString() : event.getCreatedAt().toString(),
                 "payload", data);
-        String topic = "COMMENT".equals(resourceType)
-                ? "/topic/workspaces/" + event.getWorkspaceId() + "/comments"
-                : "/topic/workspaces/" + event.getWorkspaceId() + "/tasks";
+        String topic = switch (resourceType) {
+            case "COMMENT" -> "/topic/workspaces/" + event.getWorkspaceId() + "/comments";
+            case "DOCUMENT" -> "/topic/workspaces/" + event.getWorkspaceId() + "/documents";
+            default -> "/topic/workspaces/" + event.getWorkspaceId() + "/tasks";
+        };
         messagingTemplate.convertAndSend(topic, (Object) message);
     }
 

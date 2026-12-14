@@ -1,6 +1,7 @@
 package com.teamflow.project.service;
 
 import com.teamflow.common.api.PageResponse;
+import com.teamflow.audit.AuditService;
 import com.teamflow.common.error.BusinessException;
 import com.teamflow.common.error.ErrorCode;
 import com.teamflow.common.paging.PageQuery;
@@ -39,12 +40,14 @@ class ProjectServiceTest {
     private ProjectMapper projectMapper;
     @Mock
     private WorkspaceAccess access;
+    @Mock
+    private AuditService auditService;
 
     private ProjectService service;
 
     @BeforeEach
     void setUp() {
-        service = new ProjectService(projectMapper, access);
+        service = new ProjectService(projectMapper, access, auditService);
     }
 
     @Test

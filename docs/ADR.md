@@ -89,3 +89,10 @@
 - WebSocket 会话按用户登记；成员被移除时立即关闭其会话，Token 过期由定时任务关闭（1008），客户端静默续期后重连。
 - WebSocket 允许来源默认收敛为本机开发地址（`http://localhost:5173`、`http://127.0.0.1:5173`），生产必须通过 `APP_WEBSOCKET_ALLOWED_ORIGINS` 显式配置。
 - 当前投递器使用 Simple Broker，`convertAndSend` 是进程内入队；切换外部 Relay 时应把 STOMP 发送移出数据库事务或拆独立投递进程，避免慢消费者延长事务。
+
+## ADR-017 文档搜索实现
+
+- 采用 PostgreSQL `pg_trgm` + `ILIKE` 部分匹配，按标题相似度排序；查询强制 `workspace_id` 过滤并转义 LIKE 通配符。
+- 不把 `simple` 全文配置当作中文分词：当前能力是“部分匹配”，完整中文分词需另行评审 zhparser 或外部搜索服务。
+- `V4__document_search_indexes.sql` 创建 title/content 的 GIN trigram 索引与 simple FTS 索引；POC 记录见 docs/SEARCH_POC.md，暂不承诺性能指标。
+- 搜索接口对用户维度限流（60 次/分钟），q 长度限制 1–100。

@@ -1,6 +1,7 @@
 package com.teamflow.project.service;
 
 import com.teamflow.common.api.PageResponse;
+import com.teamflow.audit.AuditService;
 import com.teamflow.common.error.BusinessException;
 import com.teamflow.common.error.ErrorCode;
 import com.teamflow.common.paging.PageQuery;
@@ -18,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Map;
 
 /**
  * 项目模块入口：项目分页、创建、修改、归档与删除。
@@ -34,10 +36,12 @@ public class ProjectService {
 
     private final ProjectMapper projectMapper;
     private final WorkspaceAccess access;
+    private final AuditService auditService;
 
-    public ProjectService(ProjectMapper projectMapper, WorkspaceAccess access) {
+    public ProjectService(ProjectMapper projectMapper, WorkspaceAccess access, AuditService auditService) {
         this.projectMapper = projectMapper;
         this.access = access;
+        this.auditService = auditService;
     }
 
     public PageResponse<ProjectDto> list(Long workspaceId, Long userId, PageQuery page, ProjectStatus status) {
@@ -68,6 +72,8 @@ public class ProjectService {
         project.setOwnerId(userId);
         project.setCreatedBy(userId);
         projectMapper.insert(project);
+        auditService.record(workspaceId, userId, "PROJECT_CREATED", "PROJECT", project.getId(),
+                Map.of("name", project.getName()));
         return ProjectDto.from(requireProject(workspaceId, project.getId()));
     }
 
@@ -77,6 +83,8 @@ public class ProjectService {
         requireProject(workspaceId, projectId);
         projectMapper.update(workspaceId, projectId, request.name().trim(),
                 request.description(), request.status().name());
+        auditService.record(workspaceId, userId, "PROJECT_UPDATED", "PROJECT", projectId,
+                Map.of("name", request.name().trim(), "status", request.status().name()));
         return ProjectDto.from(requireProject(workspaceId, projectId));
     }
 
@@ -86,6 +94,7 @@ public class ProjectService {
         requireProject(workspaceId, projectId);
         projectMapper.softDeleteTasks(workspaceId, projectId);
         projectMapper.softDelete(workspaceId, projectId);
+        auditService.record(workspaceId, userId, "PROJECT_DELETED", "PROJECT", projectId, Map.of());
     }
 
     private ProjectEntity requireProject(Long workspaceId, Long projectId) {

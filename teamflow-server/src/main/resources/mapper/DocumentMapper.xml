@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.teamflow.document.mapper.DocumentMapper">
+
+    <!-- documents / task_documents：所有查询带 workspace_id，默认过滤 deleted_at -->
+
+    <resultMap id="documentMap" type="com.teamflow.document.entity.DocumentEntity">
+        <id property="id" column="id"/>
+        <result property="workspaceId" column="workspace_id"/>
+        <result property="title" column="title"/>
+        <result property="contentMd" column="content_md"/>
+        <result property="createdBy" column="created_by"/>
+        <result property="updatedBy" column="updated_by"/>
+        <result property="deletedAt" column="deleted_at"/>
+        <result property="createdAt" column="created_at"/>
+        <result property="updatedAt" column="updated_at"/>
+    </resultMap>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO documents (workspace_id, title, content_md, created_by, updated_by)
+        VALUES (#{workspaceId}, #{title}, #{contentMd}, #{createdBy}, #{updatedBy})
+    </insert>
+
+    <select id="findPage" resultMap="documentMap">
+        SELECT id, workspace_id, title, content_md, created_by, updated_by,
+               deleted_at, created_at, updated_at
+        FROM documents
+        WHERE workspace_id = #{workspaceId} AND deleted_at IS NULL
+        ORDER BY updated_at DESC, id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="count" resultType="long">
+        SELECT COUNT(*) FROM documents WHERE workspace_id = #{workspaceId} AND deleted_at IS NULL
+    </select>
+
+    <select id="findActive" resultMap="documentMap">
+        SELECT id, workspace_id, title, content_md, created_by, updated_by,
+               deleted_at, created_at, updated_at
+        FROM documents
+        WHERE workspace_id = #{workspaceId} AND id = #{documentId} AND deleted_at IS NULL
+    </select>
+
+    <update id="update">
+        UPDATE documents
+        SET title = #{title}, content_md = #{contentMd}, updated_by = #{updatedBy}, updated_at = now()
+        WHERE workspace_id = #{workspaceId} AND id = #{documentId} AND deleted_at IS NULL
+    </update>
+
+    <update id="softDelete">
+        UPDATE documents SET deleted_at = now()
+        WHERE workspace_id = #{workspaceId} AND id = #{documentId} AND deleted_at IS NULL
+    </update>
+
+    <select id="search" resultMap="documentMap">
+        SELECT id, workspace_id, title, content_md, created_by, updated_by,
+               deleted_at, created_at, updated_at
+        FROM documents
+        WHERE workspace_id = #{workspaceId} AND deleted_at IS NULL
+          AND (title ILIKE #{pattern} ESCAPE '\' OR content_md ILIKE #{pattern} ESCAPE '\')
+        ORDER BY similarity(title, #{query}) DESC, updated_at DESC, id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countSearch" resultType="long">
+        SELECT COUNT(*)
+        FROM documents
+        WHERE workspace_id = #{workspaceId} AND deleted_at IS NULL
+          AND (title ILIKE #{pattern} ESCAPE '\' OR content_md ILIKE #{pattern} ESCAPE '\')
+    </select>
+
+    <insert id="linkTaskDocument">
+        INSERT INTO task_documents (workspace_id, task_id, document_id)
+        VALUES (#{workspaceId}, #{taskId}, #{documentId})
+        ON CONFLICT (task_id, document_id) DO NOTHING
+    </insert>
+
+    <delete id="unlinkTaskDocument">
+        DELETE FROM task_documents
+        WHERE workspace_id = #{workspaceId} AND task_id = #{taskId} AND document_id = #{documentId}
+    </delete>
+
+    <select id="findDocumentsByTask" resultMap="documentMap">
+        SELECT d.id, d.workspace_id, d.title, d.content_md, d.created_by, d.updated_by,
+               d.deleted_at, d.created_at, d.updated_at
+        FROM task_documents td
+        JOIN documents d ON d.workspace_id = td.workspace_id AND d.id = td.document_id
+        WHERE td.workspace_id = #{workspaceId} AND td.task_id = #{taskId} AND d.deleted_at IS NULL
+        ORDER BY d.updated_at DESC, d.id DESC
+    </select>
+
+    <select id="findTaskIdsByDocument" resultType="long">
+        SELECT td.task_id
+        FROM task_documents td
+        JOIN tasks t ON t.workspace_id = td.workspace_id AND t.id = td.task_id
+        WHERE td.workspace_id = #{workspaceId} AND td.document_id = #{documentId}
+          AND t.deleted_at IS NULL
+        ORDER BY td.task_id
+    </select>
+</mapper>

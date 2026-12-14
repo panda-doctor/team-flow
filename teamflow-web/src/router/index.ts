@@ -39,6 +39,16 @@ const router = createRouter({
       component: () => import('@/views/ProjectDetailView.vue'),
     },
     {
+      path: '/workspaces/:workspaceId/documents',
+      name: 'documents',
+      component: () => import('@/views/DocumentsView.vue'),
+    },
+    {
+      path: '/workspaces/:workspaceId/search',
+      name: 'search',
+      component: () => import('@/views/SearchView.vue'),
+    },
+    {
       path: '/invitations/:token/accept',
       name: 'accept-invitation',
       component: () => import('@/views/AcceptInvitationView.vue'),

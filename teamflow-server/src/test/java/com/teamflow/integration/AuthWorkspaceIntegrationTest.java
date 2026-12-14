@@ -406,6 +406,77 @@ class AuthWorkspaceIntegrationTest {
         }
     }
 
+    @Test
+    void documentCrudLinkSearchAndAuditRespectTenantBoundaries() throws Exception {
+        Account alice = registerAndLogin("it-doc");
+        Account bob = registerAndLogin("it-doc-b");
+        Account carol = registerAndLogin("it-doc-c");
+
+        HttpResult workspace = send(alice.client(), "POST", "/api/workspaces",
+                "{\"name\":\"IT Docs\"}", alice.token(), null);
+        long workspaceId = jsonLong(workspace.body(), "$.data.id");
+        String inviteToken = json(send(alice.client(), "POST",
+                "/api/workspaces/" + workspaceId + "/invitations",
+                "{\"email\":\"%s\",\"role\":\"MEMBER\"}".formatted(bob.email()), alice.token(), null)
+                .body(), "$.data.token");
+        assertEquals(200, send(bob.client(), "POST", "/api/invitations/" + inviteToken + "/accept",
+                "{}", bob.token(), null).status());
+
+        HttpResult document = send(bob.client(), "POST", "/api/workspaces/" + workspaceId + "/documents",
+                "{\"title\":\"发布说明 Release Guide\",\"contentMd\":\"# 上线步骤\\n第一步\"}",
+                bob.token(), null);
+        assertEquals(201, document.status());
+        long documentId = jsonLong(document.body(), "$.data.id");
+
+        assertEquals(200, send(alice.client(), "GET",
+                "/api/workspaces/" + workspaceId + "/documents/" + documentId, null, alice.token(), null).status());
+        assertEquals(404, send(carol.client(), "GET",
+                "/api/workspaces/" + workspaceId + "/documents/" + documentId, null, carol.token(), null).status());
+
+        HttpResult search = send(alice.client(), "GET",
+                "/api/workspaces/" + workspaceId + "/documents/search?q=Release", null, alice.token(), null);
+        assertEquals(200, search.status());
+        assertTrue(jsonLong(search.body(), "$.data.total") >= 1);
+        assertEquals(400, send(alice.client(), "GET",
+                "/api/workspaces/" + workspaceId + "/documents/search?q=", null, alice.token(), null).status());
+
+        HttpResult project = send(alice.client(), "POST", "/api/workspaces/" + workspaceId + "/projects",
+                "{\"name\":\"Docs P\"}", alice.token(), null);
+        long projectId = jsonLong(project.body(), "$.data.id");
+        HttpResult task = send(alice.client(), "POST",
+                "/api/workspaces/" + workspaceId + "/projects/" + projectId + "/tasks",
+                "{\"title\":\"Docs T\"}", alice.token(), null);
+        long taskId = jsonLong(task.body(), "$.data.id");
+
+        assertEquals(200, send(bob.client(), "POST",
+                "/api/workspaces/" + workspaceId + "/tasks/" + taskId + "/documents/" + documentId,
+                null, bob.token(), null).status());
+        assertEquals(1, jsonListSize(send(alice.client(), "GET",
+                "/api/workspaces/" + workspaceId + "/tasks/" + taskId + "/documents",
+                null, alice.token(), null).body(), "$.data"));
+        assertEquals(200, send(bob.client(), "POST",
+                "/api/workspaces/" + workspaceId + "/tasks/" + taskId + "/documents/" + documentId,
+                null, bob.token(), null).status());
+        assertEquals(204, send(bob.client(), "DELETE",
+                "/api/workspaces/" + workspaceId + "/tasks/" + taskId + "/documents/" + documentId,
+                null, bob.token(), null).status());
+        assertEquals(204, send(bob.client(), "DELETE",
+                "/api/workspaces/" + workspaceId + "/tasks/" + taskId + "/documents/" + documentId,
+                null, bob.token(), null).status());
+
+        HttpResult audit = send(alice.client(), "GET",
+                "/api/workspaces/" + workspaceId + "/audit-logs?page=0&size=20", null, alice.token(), null);
+        assertEquals(200, audit.status());
+        assertTrue(jsonLong(audit.body(), "$.data.total") >= 1);
+        assertEquals(403, send(bob.client(), "GET",
+                "/api/workspaces/" + workspaceId + "/audit-logs", null, bob.token(), null).status());
+
+        assertEquals(204, send(bob.client(), "DELETE",
+                "/api/workspaces/" + workspaceId + "/documents/" + documentId, null, bob.token(), null).status());
+        assertEquals(404, send(alice.client(), "GET",
+                "/api/workspaces/" + workspaceId + "/documents/" + documentId, null, alice.token(), null).status());
+    }
+
     private Account registerAndLogin(String prefix) throws Exception {
         String email = uniqueEmail(prefix);
         HttpClient client = newClient();

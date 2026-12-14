@@ -1,6 +1,7 @@
 package com.teamflow.member.service;
 
 import com.teamflow.common.error.BusinessException;
+import com.teamflow.audit.AuditService;
 import com.teamflow.common.error.ErrorCode;
 import com.teamflow.domain.enums.WorkspaceRole;
 import com.teamflow.member.dto.MemberDto;
@@ -9,6 +10,7 @@ import com.teamflow.member.mapper.MemberRow;
 import com.teamflow.member.mapper.WorkspaceMemberMapper;
 import com.teamflow.workspace.security.WorkspaceAccess;
 import com.teamflow.realtime.RealtimeSessionRegistry;
+import com.teamflow.workspace.cache.MemberRoleCache;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,12 +26,17 @@ public class MemberService {
     private final WorkspaceMemberMapper memberMapper;
     private final WorkspaceAccess access;
     private final RealtimeSessionRegistry sessionRegistry;
+    private final AuditService auditService;
+    private final MemberRoleCache memberRoleCache;
 
     public MemberService(WorkspaceMemberMapper memberMapper, WorkspaceAccess access,
-                         RealtimeSessionRegistry sessionRegistry) {
+                         RealtimeSessionRegistry sessionRegistry, AuditService auditService,
+                         MemberRoleCache memberRoleCache) {
         this.memberMapper = memberMapper;
         this.access = access;
         this.sessionRegistry = sessionRegistry;
+        this.auditService = auditService;
+        this.memberRoleCache = memberRoleCache;
     }
 
     public List<MemberDto> list(Long workspaceId, Long actorId) {
@@ -57,6 +64,9 @@ public class MemberService {
         }
 
         memberMapper.updateRole(workspaceId, targetUserId, newRole.name());
+        memberRoleCache.evict(workspaceId, targetUserId);
+        auditService.record(workspaceId, actorId, "MEMBER_ROLE_CHANGED", "MEMBER", targetUserId,
+                java.util.Map.of("from", target.getRole(), "to", newRole.name()));
         return memberMapper.findActiveByWorkspace(workspaceId).stream()
                 .filter(row -> row.getUserId().equals(targetUserId))
                 .findFirst()
@@ -79,6 +89,9 @@ public class MemberService {
         }
 
         memberMapper.softDelete(workspaceId, targetUserId);
+        memberRoleCache.evict(workspaceId, targetUserId);
+        auditService.record(workspaceId, actorId, "MEMBER_REMOVED", "MEMBER", targetUserId,
+                java.util.Map.of("role", target.getRole()));
         // 关闭被移除用户的实时会话，避免旧订阅继续接收工作区事件
         sessionRegistry.closeUserSessions(targetUserId);
     }

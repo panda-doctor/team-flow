@@ -7,6 +7,7 @@ import com.teamflow.member.entity.WorkspaceMemberEntity;
 import com.teamflow.member.mapper.WorkspaceMemberMapper;
 import com.teamflow.workspace.entity.WorkspaceEntity;
 import com.teamflow.workspace.mapper.WorkspaceMapper;
+import com.teamflow.workspace.cache.MemberRoleCache;
 import org.springframework.stereotype.Service;
 
 import java.util.Map;
@@ -27,10 +28,13 @@ public class WorkspaceAccess {
 
     private final WorkspaceMapper workspaceMapper;
     private final WorkspaceMemberMapper memberMapper;
+    private final MemberRoleCache memberRoleCache;
 
-    public WorkspaceAccess(WorkspaceMapper workspaceMapper, WorkspaceMemberMapper memberMapper) {
+    public WorkspaceAccess(WorkspaceMapper workspaceMapper, WorkspaceMemberMapper memberMapper,
+                           MemberRoleCache memberRoleCache) {
         this.workspaceMapper = workspaceMapper;
         this.memberMapper = memberMapper;
+        this.memberRoleCache = memberRoleCache;
     }
 
     public WorkspaceEntity requireWorkspace(Long workspaceId) {
@@ -41,8 +45,18 @@ public class WorkspaceAccess {
     /** 要求是工作区成员，返回成员关系；非成员与不存在都返回 404。 */
     public WorkspaceMemberEntity requireMember(Long workspaceId, Long userId) {
         requireWorkspace(workspaceId);
-        return memberMapper.findActive(workspaceId, userId)
+        var cachedRole = memberRoleCache.role(workspaceId, userId);
+        if (cachedRole.isPresent()) {
+            WorkspaceMemberEntity cached = new WorkspaceMemberEntity();
+            cached.setWorkspaceId(workspaceId);
+            cached.setUserId(userId);
+            cached.setRole(cachedRole.get());
+            return cached;
+        }
+        WorkspaceMemberEntity member = memberMapper.findActive(workspaceId, userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "工作区不存在"));
+        memberRoleCache.put(workspaceId, userId, member.getRole());
+        return member;
     }
 
     /** 要求成员角色不低于 minimum，否则 403。 */

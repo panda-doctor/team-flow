@@ -8,6 +8,13 @@ import { useWorkspaceStore } from '@/stores/workspace'
 import { canManageProjects, listMembers, type Member } from '@/api/workspaces'
 import { getProject, updateProject, type Project } from '@/api/projects'
 import { createComment, deleteComment, listAllComments, type Comment } from '@/api/comments'
+import {
+  linkTaskDocument,
+  listDocuments,
+  listTaskDocuments,
+  unlinkTaskDocument,
+  type DocumentItem,
+} from '@/api/documents'
 import { onCommentEvent, onRealtimeStatus, onTaskEvent } from '@/realtime/stomp'
 import {
   createTask,
@@ -69,6 +76,9 @@ const comments = ref<Comment[]>([])
 const commentsLoading = ref(false)
 const commentInput = ref('')
 const commentSaving = ref(false)
+const taskDocuments = ref<DocumentItem[]>([])
+const workspaceDocuments = ref<DocumentItem[]>([])
+const linkDocumentId = ref<number | null>(null)
 let hasLoaded = false
 let taskReloadTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -229,6 +239,46 @@ async function openComments(task: Task): Promise<void> {
   commentTask.value = task
   commentVisible.value = true
   await loadComments()
+  await loadLinkedDocuments()
+}
+
+async function loadLinkedDocuments(): Promise<void> {
+  if (!commentTask.value) {
+    return
+  }
+  try {
+    taskDocuments.value = await listTaskDocuments(workspaceId.value, commentTask.value.id)
+    if (canEditTask.value && workspaceDocuments.value.length === 0) {
+      workspaceDocuments.value = (await listDocuments(workspaceId.value, 0, 100)).items
+    }
+  } catch {
+    // 文档列表失败不影响评论
+  }
+}
+
+async function linkDocument(): Promise<void> {
+  if (!commentTask.value || linkDocumentId.value === null) {
+    return
+  }
+  try {
+    await linkTaskDocument(workspaceId.value, commentTask.value.id, linkDocumentId.value)
+    linkDocumentId.value = null
+    await loadLinkedDocuments()
+  } catch {
+    ElMessage.error('关联文档失败')
+  }
+}
+
+async function unlinkDocument(documentId: number): Promise<void> {
+  if (!commentTask.value) {
+    return
+  }
+  try {
+    await unlinkTaskDocument(workspaceId.value, commentTask.value.id, documentId)
+    await loadLinkedDocuments()
+  } catch {
+    ElMessage.error('解除关联失败')
+  }
 }
 
 async function loadComments(): Promise<void> {
@@ -438,6 +488,27 @@ onBeforeUnmount(() => {
 
     <el-drawer v-model="commentVisible" :title="`评论：${commentTask?.title ?? ''}`" size="420px">
       <div v-loading="commentsLoading" class="comments">
+        <div class="linked-docs">
+          <div class="linked-title">关联文档</div>
+          <el-empty v-if="taskDocuments.length === 0" :image-size="40" description="暂无关联文档" />
+          <div v-for="document in taskDocuments" :key="document.id" class="linked-item">
+            <span>{{ document.title }}</span>
+            <el-button v-if="canEditTask" link size="small" type="danger" @click="unlinkDocument(document.id)">
+              解除
+            </el-button>
+          </div>
+          <div v-if="canEditTask" class="link-form">
+            <el-select v-model="linkDocumentId" placeholder="选择文档" size="small" clearable>
+              <el-option
+                v-for="document in workspaceDocuments"
+                :key="document.id"
+                :label="document.title"
+                :value="document.id"
+              />
+            </el-select>
+            <el-button size="small" :disabled="linkDocumentId === null" @click="linkDocument">关联</el-button>
+          </div>
+        </div>
         <el-empty v-if="comments.length === 0" description="还没有评论" />
         <div
           v-for="comment in comments"
@@ -582,5 +653,30 @@ onBeforeUnmount(() => {
   display: flex;
   gap: 8px;
   align-items: flex-end;
+}
+
+.linked-docs {
+  border-bottom: 1px solid var(--tf-border);
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+}
+
+.linked-title {
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.linked-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 13px;
+  padding: 4px 0;
+}
+
+.link-form {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
 }
 </style>

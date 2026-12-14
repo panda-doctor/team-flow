@@ -1,6 +1,7 @@
 package com.teamflow.workspace.service;
 
 import com.teamflow.common.error.BusinessException;
+import com.teamflow.audit.AuditService;
 import com.teamflow.common.error.ErrorCode;
 import com.teamflow.domain.enums.WorkspaceRole;
 import com.teamflow.member.entity.WorkspaceMemberEntity;
@@ -12,6 +13,7 @@ import com.teamflow.workspace.dto.WorkspaceDto;
 import com.teamflow.workspace.entity.WorkspaceEntity;
 import com.teamflow.workspace.mapper.WorkspaceMapper;
 import com.teamflow.workspace.security.WorkspaceAccess;
+import com.teamflow.workspace.cache.MemberRoleCache;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,12 +29,16 @@ public class WorkspaceService {
     private final WorkspaceMapper workspaceMapper;
     private final WorkspaceMemberMapper memberMapper;
     private final WorkspaceAccess access;
+    private final AuditService auditService;
+    private final MemberRoleCache memberRoleCache;
 
     public WorkspaceService(WorkspaceMapper workspaceMapper, WorkspaceMemberMapper memberMapper,
-                            WorkspaceAccess access) {
+                            WorkspaceAccess access, AuditService auditService, MemberRoleCache memberRoleCache) {
         this.workspaceMapper = workspaceMapper;
         this.memberMapper = memberMapper;
         this.access = access;
+        this.auditService = auditService;
+        this.memberRoleCache = memberRoleCache;
     }
 
     @Transactional
@@ -100,6 +106,10 @@ public class WorkspaceService {
         // 先降原 OWNER 再升级目标成员：uk_workspace_single_owner 要求任一时刻至多一个有效 OWNER
         memberMapper.updateRole(workspaceId, userId, WorkspaceRole.ADMIN.name());
         memberMapper.updateRole(workspaceId, targetUserId, WorkspaceRole.OWNER.name());
+        memberRoleCache.evict(workspaceId, userId);
+        memberRoleCache.evict(workspaceId, targetUserId);
+        auditService.record(workspaceId, userId, "OWNERSHIP_TRANSFERRED", "WORKSPACE", workspaceId,
+                java.util.Map.of("to", targetUserId));
         return WorkspaceDto.of(access.requireWorkspace(workspaceId), WorkspaceRole.ADMIN.name());
     }
 }

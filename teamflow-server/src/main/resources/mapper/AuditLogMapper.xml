@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.teamflow.audit.mapper.AuditLogMapper">
+
+    <!-- audit_logs：关键写操作的追加式审计，不参与软删除 -->
+
+    <resultMap id="auditMap" type="com.teamflow.audit.entity.AuditLogEntity">
+        <id property="id" column="id"/>
+        <result property="workspaceId" column="workspace_id"/>
+        <result property="actorId" column="actor_id"/>
+        <result property="action" column="action"/>
+        <result property="resourceType" column="resource_type"/>
+        <result property="resourceId" column="resource_id"/>
+        <result property="changes" column="changes_json"/>
+        <result property="traceId" column="trace_id"/>
+        <result property="createdAt" column="created_at"/>
+    </resultMap>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO audit_logs (workspace_id, actor_id, action, resource_type, resource_id, changes_json, trace_id)
+        VALUES (#{workspaceId}, #{actorId}, #{action}, #{resourceType}, #{resourceId},
+                CAST(#{changes} AS jsonb), #{traceId})
+    </insert>
+
+    <select id="findPage" resultMap="auditMap">
+        SELECT id, workspace_id, actor_id, action, resource_type, resource_id, changes_json, trace_id, created_at
+        FROM audit_logs
+        WHERE workspace_id = #{workspaceId}
+        ORDER BY created_at DESC, id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="count" resultType="long">
+        SELECT COUNT(*) FROM audit_logs WHERE workspace_id = #{workspaceId}
+    </select>
+</mapper>

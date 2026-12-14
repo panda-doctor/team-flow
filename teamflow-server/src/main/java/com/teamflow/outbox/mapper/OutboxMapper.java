@@ -13,7 +13,7 @@ public interface OutboxMapper {
 
     int insert(OutboxEventEntity event);
 
-    List<OutboxEventEntity> claimBatch(@Param("now") Instant now,
+    List<OutboxEventEntity>     claimBatch(@Param("now") Instant now,
                                        @Param("leaseUntil") Instant leaseUntil,
                                        @Param("limit") int limit);
 

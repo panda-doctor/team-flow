@@ -2,6 +2,7 @@ package com.teamflow.invitation.service;
 
 import com.teamflow.common.crypto.Tokens;
 import com.teamflow.common.error.BusinessException;
+import com.teamflow.audit.AuditService;
 import com.teamflow.common.error.ErrorCode;
 import com.teamflow.domain.enums.WorkspaceRole;
 import com.teamflow.invitation.dto.CreateInvitationRequest;
@@ -16,6 +17,7 @@ import com.teamflow.user.mapper.UserMapper;
 import com.teamflow.workspace.dto.WorkspaceDto;
 import com.teamflow.workspace.entity.WorkspaceEntity;
 import com.teamflow.workspace.security.WorkspaceAccess;
+import com.teamflow.workspace.cache.MemberRoleCache;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,13 +40,18 @@ public class InvitationService {
     private final WorkspaceMemberMapper memberMapper;
     private final UserMapper userMapper;
     private final WorkspaceAccess access;
+    private final AuditService auditService;
+    private final MemberRoleCache memberRoleCache;
 
     public InvitationService(InvitationMapper invitationMapper, WorkspaceMemberMapper memberMapper,
-                             UserMapper userMapper, WorkspaceAccess access) {
+                             UserMapper userMapper, WorkspaceAccess access, AuditService auditService,
+                             MemberRoleCache memberRoleCache) {
         this.invitationMapper = invitationMapper;
         this.memberMapper = memberMapper;
         this.userMapper = userMapper;
         this.access = access;
+        this.auditService = auditService;
+        this.memberRoleCache = memberRoleCache;
     }
 
     @Transactional
@@ -99,6 +106,7 @@ public class InvitationService {
         if (invitationMapper.markRevoked(invitationId, workspaceId) == 0) {
             throw new BusinessException(ErrorCode.BUSINESS_CONFLICT, "邀请已接受或已撤销");
         }
+        auditService.record(workspaceId, actorId, "INVITATION_REVOKED", "INVITATION", invitationId, java.util.Map.of());
     }
 
     @Transactional
@@ -134,6 +142,9 @@ public class InvitationService {
         member.setUserId(userId);
         member.setRole(invitation.getRole());
         memberMapper.upsert(member);
+        memberRoleCache.evict(workspace.getId(), userId);
+        auditService.record(workspace.getId(), userId, "INVITATION_ACCEPTED", "INVITATION",
+                invitation.getId(), java.util.Map.of("role", invitation.getRole()));
         return WorkspaceDto.of(workspace, invitation.getRole());
     }
 }

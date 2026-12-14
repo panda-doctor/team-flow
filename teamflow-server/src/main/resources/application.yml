@@ -76,6 +76,9 @@ app:
   websocket:
     # 生产环境必须显式配置前端来源，避免任意站点建立实时连接
     allowed-origins: ${APP_WEBSOCKET_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
+  cache:
+    # 成员角色缓存 TTL；变更/移除/转让会主动失效
+    member-ttl: ${CACHE_MEMBER_TTL:60s}
 
 logging:
   pattern:

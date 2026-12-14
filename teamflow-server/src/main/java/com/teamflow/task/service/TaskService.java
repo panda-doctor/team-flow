@@ -1,6 +1,7 @@
 package com.teamflow.task.service;
 
 import com.teamflow.common.api.PageResponse;
+import com.teamflow.audit.AuditService;
 import com.teamflow.common.error.BusinessException;
 import com.teamflow.common.error.ErrorCode;
 import com.teamflow.common.paging.PageQuery;
@@ -54,15 +55,18 @@ public class TaskService {
     private final WorkspaceMemberMapper memberMapper;
     private final WorkspaceAccess access;
     private final OutboxService outboxService;
+    private final AuditService auditService;
 
     public TaskService(TaskMapper taskMapper, TaskHistoryMapper historyMapper, ProjectMapper projectMapper,
-                       WorkspaceMemberMapper memberMapper, WorkspaceAccess access, OutboxService outboxService) {
+                       WorkspaceMemberMapper memberMapper, WorkspaceAccess access, OutboxService outboxService,
+                       AuditService auditService) {
         this.taskMapper = taskMapper;
         this.historyMapper = historyMapper;
         this.projectMapper = projectMapper;
         this.memberMapper = memberMapper;
         this.access = access;
         this.outboxService = outboxService;
+        this.auditService = auditService;
     }
 
     public PageResponse<TaskDto> list(Long workspaceId, Long projectId, Long userId, PageQuery page,
@@ -108,6 +112,8 @@ public class TaskService {
         task.setPosition((maxPosition == null ? 0L : maxPosition) + 1024L);
         task.setCreatedBy(userId);
         taskMapper.insert(task);
+        auditService.record(workspaceId, userId, "TASK_CREATED", "TASK", task.getId(),
+                Map.of("title", task.getTitle(), "status", task.getStatus()));
         List<Long> recipients = request.assigneeId() == null ? List.of() : List.of(request.assigneeId());
         outboxService.append("TASK_CREATED", workspaceId, "TASK", task.getId(), userId, recipients,
                 Map.of("message", "新任务「" + task.getTitle() + "」", "taskId", task.getId(),
@@ -129,6 +135,9 @@ public class TaskService {
         if (rows == 0) {
             throwVersionConflictOrNotFound(workspaceId, taskId);
         }
+        auditService.record(workspaceId, userId, "TASK_UPDATED", "TASK", taskId,
+                Map.of("title", request.title().trim(), "assigneeId",
+                        request.assigneeId() == null ? 0L : request.assigneeId()));
         boolean assigneeChanged = request.assigneeId() != null
                 && !request.assigneeId().equals(task.getAssigneeId());
         List<Long> recipients = assigneeChanged ? List.of(request.assigneeId()) : List.of();
@@ -145,6 +154,8 @@ public class TaskService {
         TaskEntity task = requireTask(workspaceId, taskId);
         // 归档项目允许删除任务用于清理，其余写操作（新建/修改/移动）在 ADR-015 中禁止
         taskMapper.softDelete(workspaceId, taskId);
+        auditService.record(workspaceId, userId, "TASK_DELETED", "TASK", taskId,
+                Map.of("title", task.getTitle()));
         outboxService.append("TASK_DELETED", workspaceId, "TASK", taskId, userId, List.of(),
                 Map.of("message", "任务「" + task.getTitle() + "」已删除", "taskId", taskId));
     }
@@ -194,6 +205,8 @@ public class TaskService {
             history.setNewStatus(targetStatus.name());
             historyMapper.insert(history);
         }
+        auditService.record(workspaceId, userId, "TASK_STATUS_CHANGED", "TASK", taskId,
+                Map.of("from", currentStatus.name(), "to", targetStatus.name()));
         List<Long> recipients = new java.util.ArrayList<>();
         if (task.getAssigneeId() != null) {
             recipients.add(task.getAssigneeId());
