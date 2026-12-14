@@ -10,11 +10,13 @@ vi.mock('@/api/workspaces', () => ({
 }))
 
 import { useWorkspaceStore } from '@/stores/workspace'
+import { listWorkspaces } from '@/api/workspaces'
 
 describe('workspace store', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     localStorage.clear()
+    vi.mocked(listWorkspaces).mockClear()
   })
 
   it('loads workspaces and exposes the current one', async () => {
@@ -48,5 +50,17 @@ describe('workspace store', () => {
     expect(store.workspaces).toHaveLength(0)
     expect(store.currentId).toBeNull()
     expect(localStorage.getItem('teamflow.workspaceId')).toBeNull()
+  })
+
+  it('ensureLoaded loads once and selects the target workspace', async () => {
+    const store = useWorkspaceStore()
+
+    await store.ensureLoaded(2)
+    expect(store.current?.id).toBe(2)
+    expect(vi.mocked(listWorkspaces)).toHaveBeenCalledTimes(1)
+
+    await store.ensureLoaded(1)
+    expect(vi.mocked(listWorkspaces)).toHaveBeenCalledTimes(1)
+    expect(store.currentId).toBe(1)
   })
 })

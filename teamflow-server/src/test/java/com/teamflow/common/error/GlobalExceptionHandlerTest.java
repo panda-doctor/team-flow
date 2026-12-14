@@ -8,10 +8,14 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -72,6 +76,27 @@ class GlobalExceptionHandlerTest {
                 .andExpect(jsonPath("$.message").value("Internal server error"));
     }
 
+    @Test
+    void invalidEnumParameterMapsTo400() throws Exception {
+        mockMvc.perform(get("/stub/typed").param("status", "BOGUS"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+    }
+
+    @Test
+    void invalidPathVariableMapsTo400() throws Exception {
+        mockMvc.perform(get("/stub/numeric/abc"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+    }
+
+    @Test
+    void missingRequiredParameterMapsTo400() throws Exception {
+        mockMvc.perform(get("/stub/required"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+    }
+
     @RestController
     static class StubController {
 
@@ -94,8 +119,27 @@ class GlobalExceptionHandlerTest {
         void boom() {
             throw new IllegalStateException("数据库密码是 secret");
         }
+
+        @GetMapping("/stub/typed")
+        void typed(@RequestParam DemoStatus status) {
+            // 仅用于触发枚举参数转换
+        }
+
+        @GetMapping("/stub/numeric/{id}")
+        void numeric(@PathVariable Long id) {
+            // 仅用于触发数字路径变量转换
+        }
+
+        @GetMapping("/stub/required")
+        void required(@RequestParam String q) {
+            // 仅用于触发缺少必要参数
+        }
     }
 
     record StubPayload(@NotBlank String name) {
+    }
+
+    enum DemoStatus {
+        OK
     }
 }

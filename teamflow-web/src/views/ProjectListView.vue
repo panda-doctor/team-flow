@@ -53,6 +53,12 @@ async function load(): Promise<void> {
   }
 }
 
+/** 切换筛选时回到第一页，避免停留在超出新结果集的页码。 */
+function onFilterChange(): void {
+  page.value = 0
+  void load()
+}
+
 function openCreate(): void {
   editing.value = null
   form.name = ''
@@ -141,7 +147,7 @@ onMounted(load)
         <p class="muted">当前工作区：{{ workspaceStore.current?.name ?? '-' }} · 我的角色：{{ workspaceStore.current?.role }}</p>
       </div>
       <div class="actions">
-        <el-select v-model="statusFilter" size="small" placeholder="全部状态" clearable style="width: 130px" @change="load">
+        <el-select v-model="statusFilter" size="small" placeholder="全部状态" clearable style="width: 130px" @change="onFilterChange">
           <el-option label="ACTIVE" value="ACTIVE" />
           <el-option label="ARCHIVED" value="ARCHIVED" />
         </el-select>

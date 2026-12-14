@@ -8,9 +8,11 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.dao.PessimisticLockingFailureException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.util.stream.Collectors;
 
@@ -49,6 +51,19 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleUnreadableBody(HttpMessageNotReadableException ex) {
         return ResponseEntity.status(ErrorCode.VALIDATION_ERROR.httpStatus())
                 .body(ApiResponse.error(ErrorCode.VALIDATION_ERROR, "请求体格式错误"));
+    }
+
+    /** 枚举/数字等查询参数或路径变量格式错误：统一按 400 返回，而不是落到兜底的 500。 */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiResponse<Void>> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
+        return ResponseEntity.status(ErrorCode.VALIDATION_ERROR.httpStatus())
+                .body(ApiResponse.error(ErrorCode.VALIDATION_ERROR, "参数格式错误: " + ex.getName()));
+    }
+
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<ApiResponse<Void>> handleMissingParameter(MissingServletRequestParameterException ex) {
+        return ResponseEntity.status(ErrorCode.VALIDATION_ERROR.httpStatus())
+                .body(ApiResponse.error(ErrorCode.VALIDATION_ERROR, "缺少必要参数: " + ex.getParameterName()));
     }
 
     @ExceptionHandler(PessimisticLockingFailureException.class)

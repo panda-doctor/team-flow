@@ -40,6 +40,14 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     persist()
   }
 
+  /** 页面直接进入时先确保工作区列表已加载，再选中目标工作区，避免角色上下文缺失。 */
+  async function ensureLoaded(workspaceId: number): Promise<void> {
+    if (workspaces.value.length === 0) {
+      await load()
+    }
+    select(workspaceId)
+  }
+
   function clear(): void {
     workspaces.value = []
     currentId.value = null
@@ -54,5 +62,5 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     localStorage.setItem(STORAGE_KEY, String(currentId.value))
   }
 
-  return { workspaces, currentId, current, canManageCurrent, loading, load, select, clear }
+  return { workspaces, currentId, current, canManageCurrent, loading, load, select, ensureLoaded, clear }
 })

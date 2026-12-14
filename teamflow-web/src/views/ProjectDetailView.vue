@@ -81,7 +81,7 @@ async function load(): Promise<void> {
     members.value = await listMembers(workspaceId.value)
     const page = await listTasks(workspaceId.value, projectId.value, { page: 0, size: 100, sort: 'position,asc' })
     tasks.value = page.items
-    workspaceStore.select(workspaceId.value)
+    await workspaceStore.ensureLoaded(workspaceId.value)
   } catch {
     ElMessage.error('项目不存在或无权访问')
     await router.replace({ name: 'projects', params: { workspaceId: workspaceId.value } })
