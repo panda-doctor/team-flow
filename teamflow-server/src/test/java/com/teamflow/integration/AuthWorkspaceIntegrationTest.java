@@ -22,6 +22,13 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -230,6 +237,46 @@ class AuthWorkspaceIntegrationTest {
                 "/api/workspaces/" + workspaceId + "/projects/" + projectId, null, alice.token(), null).status());
         assertEquals(404, send(bob.client(), "GET",
                 "/api/workspaces/" + workspaceId + "/tasks/" + taskId, null, bob.token(), null).status());
+    }
+
+    @Test
+    void concurrentMoveOnlyOneWriterWins() throws Exception {
+        Account alice = registerAndLogin("it-conc");
+        HttpResult workspace = send(alice.client(), "POST", "/api/workspaces",
+                "{\"name\":\"IT Concurrent\"}", alice.token(), null);
+        long workspaceId = jsonLong(workspace.body(), "$.data.id");
+        HttpResult project = send(alice.client(), "POST", "/api/workspaces/" + workspaceId + "/projects",
+                "{\"name\":\"Board\"}", alice.token(), null);
+        long projectId = jsonLong(project.body(), "$.data.id");
+        HttpResult task = send(alice.client(), "POST",
+                "/api/workspaces/" + workspaceId + "/projects/" + projectId + "/tasks",
+                "{\"title\":\"Race\"}", alice.token(), null);
+        long taskId = jsonLong(task.body(), "$.data.id");
+        long version = jsonLong(task.body(), "$.data.version");
+
+        String path = "/api/workspaces/" + workspaceId + "/tasks/" + taskId + "/move";
+        String body = "{\"targetStatus\":\"IN_PROGRESS\",\"targetPosition\":1024,\"version\":%d}".formatted(version);
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            Future<Integer> first = pool.submit(() -> {
+                start.await();
+                return send(alice.client(), "PATCH", path, body, alice.token(), null).status();
+            });
+            Future<Integer> second = pool.submit(() -> {
+                start.await();
+                return send(alice.client(), "PATCH", path, body, alice.token(), null).status();
+            });
+            start.countDown();
+
+            List<Integer> statuses = new ArrayList<>(List.of(
+                    first.get(15, TimeUnit.SECONDS), second.get(15, TimeUnit.SECONDS)));
+            statuses.sort(Comparator.naturalOrder());
+            assertEquals(List.of(200, 409), statuses);
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     private Account registerAndLogin(String prefix) throws Exception {

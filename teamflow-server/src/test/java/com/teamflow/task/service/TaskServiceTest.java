@@ -107,11 +107,11 @@ class TaskServiceTest {
         when(access.requireAtLeast(1L, 2L, WorkspaceRole.MEMBER)).thenReturn(member(2L, WorkspaceRole.MEMBER));
         when(taskMapper.findActive(1L, 100L)).thenReturn(Optional.of(task(100L, "TODO", 3L, 1024L)));
         when(projectMapper.findActive(1L, 10L)).thenReturn(Optional.of(project("ACTIVE")));
-        when(taskMapper.updateFields(1L, 100L, 2L, "Changed", null, "MEDIUM", null, null)).thenReturn(0);
+        when(taskMapper.updateFields(1L, 100L, 2L, "Changed", null, "HIGH", null, null)).thenReturn(0);
 
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> service.update(1L, 100L, 2L,
-                        new UpdateTaskRequest("Changed", null, null, null, null, 2L)));
+                        new UpdateTaskRequest("Changed", null, TaskPriority.HIGH, null, null, 2L)));
 
         assertEquals(ErrorCode.OPTIMISTIC_LOCK_CONFLICT, ex.errorCode());
     }
@@ -170,6 +170,16 @@ class TaskServiceTest {
         assertThrows(BusinessException.class,
                 () -> service.create(1L, 10L, 3L, new CreateTaskRequest("T", null, null, null, null)));
         verify(taskMapper, never()).insert(any());
+    }
+
+    @Test
+    void deleteIsAllowedEvenWhenProjectIsArchived() {
+        when(access.requireAtLeast(1L, 2L, WorkspaceRole.MANAGER)).thenReturn(member(2L, WorkspaceRole.MANAGER));
+        when(taskMapper.findActive(1L, 100L)).thenReturn(Optional.of(task(100L, "TODO", 1L, 1024L)));
+
+        service.delete(1L, 100L, 2L);
+
+        verify(taskMapper).softDelete(1L, 100L);
     }
 
     private static ProjectEntity project(String status) {

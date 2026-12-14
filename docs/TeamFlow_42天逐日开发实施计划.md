@@ -287,7 +287,7 @@
 
 **阶段验收证据（2026-12-13）：**
 
-- 后端 `./mvnw verify`：82 个测试，其中 4 个 Testcontainers 集成测试在 CI 真实执行（0 skipped）。
+- 后端 `./mvnw verify`：89 个测试，其中 5 个 Testcontainers 集成测试在 CI 真实执行（0 skipped）。
 - 新增单元测试：`ProjectServiceTest`（5）、`TaskServiceTest`（8），覆盖权限、归档只读、乐观锁、状态机与同列重排。
 - 前端 `npm run lint`、`typecheck`、`test:unit`（7 个用例）、`build` 全部通过；看板支持五列拖拽与冲突后重拉。
 - 本地真实环境端到端：认证 21 项、工作区与 RBAC 28 项、项目与任务 19 项，全部通过。
@@ -393,7 +393,7 @@
 
 **模块：任务排序、并发控制、看板联调**
 
-**完成状态：** ✅ 已完成（2026-12-13）｜证据：move API、乐观锁 409、advisory lock 串行化、position 中间值与列重排、集成测试 `projectAndBoardFlowEnforcesRules`
+**完成状态：** ✅ 已完成（2026-12-13）｜证据：move API、乐观锁 409、advisory lock 串行化、position 中间值与列重排、集成测试 `projectAndBoardFlowEnforcesRules` 与同版本并发写入测试
 
 - 实现任务移动接口：目标状态、目标 position、客户端 version。
 - 实现乐观锁更新；版本不匹配返回 409，不允许覆盖其他用户的新数据。

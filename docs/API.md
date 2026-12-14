@@ -284,6 +284,8 @@
 
 客户端提交最新读取到的 `version`。服务器使用乐观锁更新；版本不匹配返回 409。
 
+更新为 PUT 全量语义：`title`、`priority`、`version` 必填；`description`、`assigneeId`、`dueDate` 传 `null` 表示清空，不会保留旧值。缺少必填字段返回 400 `VALIDATION_ERROR`。
+
 ### 5.3 移动任务
 
 `PATCH /api/workspaces/{workspaceId}/tasks/{taskId}/move`

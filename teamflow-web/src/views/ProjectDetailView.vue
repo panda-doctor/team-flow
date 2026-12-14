@@ -10,7 +10,7 @@ import {
   createTask,
   deleteTask,
   listTaskHistory,
-  listTasks,
+  listAllTasks,
   moveTask,
   updateTask,
   type Task,
@@ -79,8 +79,7 @@ async function load(): Promise<void> {
   try {
     project.value = await getProject(workspaceId.value, projectId.value)
     members.value = await listMembers(workspaceId.value)
-    const page = await listTasks(workspaceId.value, projectId.value, { page: 0, size: 100, sort: 'position,asc' })
-    tasks.value = page.items
+    tasks.value = await listAllTasks(workspaceId.value, projectId.value)
     await workspaceStore.ensureLoaded(workspaceId.value)
   } catch {
     ElMessage.error('项目不存在或无权访问')

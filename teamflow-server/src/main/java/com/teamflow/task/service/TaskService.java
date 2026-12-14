@@ -117,7 +117,7 @@ public class TaskService {
 
         int rows = taskMapper.updateFields(workspaceId, taskId, request.version(), request.title().trim(),
                 request.description(),
-                (request.priority() == null ? TaskPriority.MEDIUM : request.priority()).name(),
+                request.priority().name(),
                 request.assigneeId(), request.dueDate());
         if (rows == 0) {
             throwVersionConflictOrNotFound(workspaceId, taskId);
@@ -129,6 +129,7 @@ public class TaskService {
     public void delete(Long workspaceId, Long taskId, Long userId) {
         access.requireAtLeast(workspaceId, userId, WorkspaceRole.MANAGER);
         requireTask(workspaceId, taskId);
+        // 归档项目允许删除任务用于清理，其余写操作（新建/修改/移动）在 ADR-015 中禁止
         taskMapper.softDelete(workspaceId, taskId);
     }
 

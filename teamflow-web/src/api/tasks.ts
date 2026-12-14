@@ -47,6 +47,22 @@ export async function listTasks(workspaceId: number, projectId: number,
   return response.data.data
 }
 
+/**
+ * 看板需要全量任务：按后端上限（100）分页拉取，最多 50 页，避免超大项目死循环。
+ */
+export async function listAllTasks(workspaceId: number, projectId: number): Promise<Task[]> {
+  const pageSize = 100
+  const collected: Task[] = []
+  for (let page = 0; page < 50; page++) {
+    const data = await listTasks(workspaceId, projectId, { page, size: pageSize, sort: 'position,asc' })
+    collected.push(...data.items)
+    if (data.items.length === 0 || collected.length >= data.total) {
+      break
+    }
+  }
+  return collected
+}
+
 export async function createTask(workspaceId: number, projectId: number, payload: {
   title: string
   description?: string

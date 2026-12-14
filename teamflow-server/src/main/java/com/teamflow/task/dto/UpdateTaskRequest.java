@@ -12,7 +12,7 @@ import java.time.LocalDate;
 public record UpdateTaskRequest(
         @NotBlank @Size(max = 200) String title,
         @Size(max = 5000) String description,
-        TaskPriority priority,
+        @NotNull TaskPriority priority,
         Long assigneeId,
         LocalDate dueDate,
         @NotNull @Min(0) Long version) {
