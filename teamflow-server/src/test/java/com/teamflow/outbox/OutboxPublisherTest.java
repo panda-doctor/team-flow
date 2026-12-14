@@ -11,6 +11,8 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 
 import java.time.Instant;
 import java.util.List;
@@ -37,19 +39,23 @@ class OutboxPublisherTest {
     private NotificationService notificationService;
     @Mock
     private SimpMessagingTemplate messagingTemplate;
+    @Mock
+    private PlatformTransactionManager transactionManager;
 
     private OutboxPublisher publisher;
     private final JsonCodec jsonCodec = new JsonCodec();
 
     @BeforeEach
     void setUp() {
-        publisher = new OutboxPublisher(outboxMapper, notificationService, messagingTemplate, jsonCodec);
+        when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        publisher = new OutboxPublisher(outboxMapper, notificationService, messagingTemplate, jsonCodec,
+                transactionManager);
     }
 
     @Test
     void publishesEventCreatesNotificationAndMarksPublished() {
         OutboxEventEntity event = event();
-        when(outboxMapper.claimBatch(any(), anyInt())).thenReturn(List.of(event));
+        when(outboxMapper.claimBatch(any(), any(), anyInt())).thenReturn(List.of(event));
 
         publisher.publishPending();
 
@@ -64,7 +70,7 @@ class OutboxPublisherTest {
     @Test
     void failedDispatchSchedulesRetry() {
         OutboxEventEntity event = event();
-        when(outboxMapper.claimBatch(any(), anyInt())).thenReturn(List.of(event));
+        when(outboxMapper.claimBatch(any(), any(), anyInt())).thenReturn(List.of(event));
         doThrow(new IllegalStateException("broker down"))
                 .when(notificationService).createFromEvent(any(), any(), any(), any(), any());
 

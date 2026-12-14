@@ -19,6 +19,7 @@ let token = ''
 let workspaceId: number | null = null
 let subscriptions: { unsubscribe: () => void }[] = []
 let status: RealtimeStatus = 'idle'
+let unauthorizedHandler: (() => void) | null = null
 
 function setStatus(next: RealtimeStatus): void {
   status = next
@@ -76,29 +77,56 @@ function resubscribe(): void {
   }
 }
 
-export function connectRealtime(accessToken: string, nextWorkspaceId: number | null): void {
-  token = accessToken
+export function connectRealtime(accessToken: string, nextWorkspaceId: number | null,
+                                onUnauthorized?: () => void): void {
   workspaceId = nextWorkspaceId
+  if (onUnauthorized) {
+    unauthorizedHandler = onUnauthorized
+  }
+
   if (client?.active) {
-    resubscribe()
+    if (token !== accessToken) {
+      // Access Token 轮换后必须用新 Token 重建 STOMP 会话
+      token = accessToken
+      const activeClient = client
+      void activeClient.deactivate().then(() => {
+        if (client === activeClient) {
+          client.activate()
+        }
+      })
+    } else {
+      resubscribe()
+    }
     return
   }
+
+  token = accessToken
   const scheme = window.location.protocol === 'https:' ? 'wss' : 'ws'
-  client = new Client({
+  const instance = new Client({
     brokerURL: `${scheme}://${window.location.host}/ws`,
-    connectHeaders: { Authorization: `Bearer ${token}` },
     reconnectDelay: 3000,
     heartbeatIncoming: 10_000,
     heartbeatOutgoing: 10_000,
   })
-  client.onConnect = () => {
+  // 每次连接/重连前都用当前 Token，避免持有过期凭据
+  instance.beforeConnect = () => {
+    instance.connectHeaders = { Authorization: `Bearer ${token}` }
+  }
+  instance.onConnect = () => {
     setStatus('connected')
     resubscribe()
   }
-  client.onWebSocketClose = () => setStatus(client?.active ? 'reconnecting' : 'idle')
-  client.onStompError = () => setStatus('error')
+  instance.onWebSocketClose = (event) => {
+    if (event.code === 1008) {
+      // 服务端因成员移除或 Token 过期关闭会话，触发一次静默续期
+      unauthorizedHandler?.()
+    }
+    setStatus(instance.active ? 'reconnecting' : 'idle')
+  }
+  instance.onStompError = () => setStatus('error')
+  client = instance
   setStatus('connecting')
-  client.activate()
+  instance.activate()
 }
 
 export function setRealtimeWorkspace(nextWorkspaceId: number | null): void {
@@ -110,8 +138,9 @@ export function disconnectRealtime(): void {
   subscriptions.forEach((subscription) => subscription.unsubscribe())
   subscriptions = []
   if (client) {
-    void client.deactivate()
+    const activeClient = client
     client = null
+    void activeClient.deactivate()
   }
   setStatus('idle')
 }

@@ -25,14 +25,19 @@
                 CAST(#{payload} AS jsonb), 'PENDING', now())
     </insert>
 
-    <select id="claimBatch" resultMap="outboxMap">
-        SELECT id, event_id, workspace_id, event_type, aggregate_id, payload, status,
-               retry_count, next_attempt_at, published_at, created_at
-        FROM outbox_events
-        WHERE status = 'PENDING' AND next_attempt_at &lt;= #{now}
-        ORDER BY id
-        LIMIT #{limit}
-        FOR UPDATE SKIP LOCKED
+    <!-- 领取 = 把 next_attempt_at 推进为租约时间；事务提交后锁释放，worker 崩溃则租约到期重试 -->
+    <select id="claimBatch" resultMap="outboxMap" flushCache="true" useCache="false">
+        UPDATE outbox_events
+        SET next_attempt_at = #{leaseUntil}
+        WHERE id IN (
+            SELECT id FROM outbox_events
+            WHERE status = 'PENDING' AND next_attempt_at &lt;= #{now}
+            ORDER BY id
+            LIMIT #{limit}
+            FOR UPDATE SKIP LOCKED
+        )
+        RETURNING id, event_id, workspace_id, event_type, aggregate_id, payload, status,
+                  retry_count, next_attempt_at, published_at, created_at
     </select>
 
     <update id="markPublished">

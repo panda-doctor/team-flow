@@ -86,3 +86,5 @@
 - WebSocket 只作为“变化提示”，客户端收到事件后通过 REST 重新拉取看板、评论和通知快照，不作为数据事实源。
 - STOMP CONNECT 使用 `Authorization: Bearer <token>` 头验证 JWT，禁止把令牌放入 URL；订阅按工作区成员校验，客户端只能向 `/app/**` 发送。
 - 当前使用单实例 Simple Broker；多实例部署时需要外置 Broker Relay 或共享事件总线，属于后续演进。
+- WebSocket 会话按用户登记；成员被移除时立即关闭其会话，Token 过期由定时任务关闭（1008），客户端静默续期后重连。
+- WebSocket 允许来源默认收敛为本机开发地址（`http://localhost:5173`、`http://127.0.0.1:5173`），生产必须通过 `APP_WEBSOCKET_ALLOWED_ORIGINS` 显式配置。

@@ -73,6 +73,9 @@ app:
     secure: ${COOKIE_SECURE:false}
     same-site: ${COOKIE_SAME_SITE:Lax}
     refresh-path: /api/auth
+  websocket:
+    # 生产环境必须显式配置前端来源，避免任意站点建立实时连接
+    allowed-origins: ${APP_WEBSOCKET_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
 
 logging:
   pattern:

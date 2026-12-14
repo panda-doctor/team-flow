@@ -24,7 +24,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.any;
 
 @ExtendWith(MockitoExtension.class)
 class StompAuthInterceptorTest {
@@ -33,6 +36,8 @@ class StompAuthInterceptorTest {
     private JwtDecoder jwtDecoder;
     @Mock
     private WorkspaceMemberMapper memberMapper;
+    @Mock
+    private RealtimeSessionRegistry sessionRegistry;
 
     private StompAuthInterceptor interceptor;
     private final MessageChannel channel = mock(MessageChannel.class);
@@ -43,19 +48,21 @@ class StompAuthInterceptorTest {
 
     @BeforeEach
     void setUp() {
-        interceptor = new StompAuthInterceptor(jwtDecoder, memberMapper);
+        interceptor = new StompAuthInterceptor(jwtDecoder, memberMapper, sessionRegistry);
     }
 
     @Test
     void connectWithValidTokenEstablishesPrincipal() {
         when(jwtDecoder.decode("token")).thenReturn(jwt);
         StompHeaderAccessor accessor = frame(StompCommand.CONNECT);
+        accessor.setSessionId("s1");
         accessor.setNativeHeader("Authorization", "Bearer token");
 
         interceptor.preSend(message(accessor), channel);
 
         assertNotNull(accessor.getUser());
         assertEquals("7", accessor.getUser().getName());
+        verify(sessionRegistry).bindUser(eq("s1"), eq(7L), any());
     }
 
     @Test

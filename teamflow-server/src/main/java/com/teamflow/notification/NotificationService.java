@@ -9,6 +9,7 @@ import com.teamflow.notification.dto.NotificationDto;
 import com.teamflow.notification.entity.NotificationEntity;
 import com.teamflow.notification.mapper.NotificationMapper;
 import com.teamflow.outbox.entity.OutboxEventEntity;
+import com.teamflow.member.mapper.WorkspaceMemberMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,10 +28,13 @@ public class NotificationService {
 
     private final NotificationMapper notificationMapper;
     private final JsonCodec jsonCodec;
+    private final WorkspaceMemberMapper memberMapper;
 
-    public NotificationService(NotificationMapper notificationMapper, JsonCodec jsonCodec) {
+    public NotificationService(NotificationMapper notificationMapper, JsonCodec jsonCodec,
+                               WorkspaceMemberMapper memberMapper) {
         this.notificationMapper = notificationMapper;
         this.jsonCodec = jsonCodec;
+        this.memberMapper = memberMapper;
     }
 
     /** 同一事件对同一用户只会生成一条通知（唯一约束 + ON CONFLICT DO NOTHING）。 */
@@ -46,6 +50,10 @@ public class NotificationService {
         String payloadJson = jsonCodec.write(payload);
         for (Long recipient : new LinkedHashSet<>(recipients)) {
             if (recipient == null || recipient.equals(actorId)) {
+                continue;
+            }
+            // 事件里的接收者是写入时快照；投递时再次校验成员身份，避免移除后继续收到通知
+            if (memberMapper.findActive(event.getWorkspaceId(), recipient).isEmpty()) {
                 continue;
             }
             notificationMapper.insertIgnore(event.getWorkspaceId(), recipient, event.getEventId(),

@@ -13,7 +13,9 @@ public interface OutboxMapper {
 
     int insert(OutboxEventEntity event);
 
-    List<OutboxEventEntity> claimBatch(@Param("now") Instant now, @Param("limit") int limit);
+    List<OutboxEventEntity> claimBatch(@Param("now") Instant now,
+                                       @Param("leaseUntil") Instant leaseUntil,
+                                       @Param("limit") int limit);
 
     int markPublished(@Param("id") Long id, @Param("publishedAt") Instant publishedAt);
 

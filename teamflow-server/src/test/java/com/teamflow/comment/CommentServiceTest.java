@@ -10,6 +10,8 @@ import com.teamflow.common.paging.PageQuery;
 import com.teamflow.domain.enums.WorkspaceRole;
 import com.teamflow.member.entity.WorkspaceMemberEntity;
 import com.teamflow.outbox.OutboxService;
+import com.teamflow.project.entity.ProjectEntity;
+import com.teamflow.project.mapper.ProjectMapper;
 import com.teamflow.task.entity.TaskEntity;
 import com.teamflow.task.mapper.TaskMapper;
 import com.teamflow.workspace.security.WorkspaceAccess;
@@ -50,18 +52,21 @@ class CommentServiceTest {
     private WorkspaceAccess access;
     @Mock
     private OutboxService outboxService;
+    @Mock
+    private ProjectMapper projectMapper;
 
     private CommentService service;
 
     @BeforeEach
     void setUp() {
-        service = new CommentService(commentMapper, taskMapper, access, outboxService);
+        service = new CommentService(commentMapper, taskMapper, access, outboxService, projectMapper);
     }
 
     @Test
     void createNotifiesAssigneeAndCreatorExceptAuthor() {
         when(access.requireAtLeast(1L, 3L, WorkspaceRole.MEMBER)).thenReturn(member(3L, "MEMBER"));
         when(taskMapper.findActive(1L, 10L)).thenReturn(Optional.of(task(3L, 2L)));
+        when(projectMapper.findActive(1L, 10L)).thenReturn(Optional.of(project("ACTIVE")));
         when(commentMapper.insert(any())).thenAnswer(invocation -> {
             CommentEntity entity = invocation.getArgument(0);
             entity.setId(50L);
@@ -86,6 +91,19 @@ class CommentServiceTest {
 
         assertThrows(BusinessException.class,
                 () -> service.create(1L, 10L, 4L, new CreateCommentRequest("x")));
+        verify(commentMapper, never()).insert(any());
+    }
+
+    @Test
+    void cannotCommentOnArchivedProject() {
+        when(access.requireAtLeast(1L, 3L, WorkspaceRole.MEMBER)).thenReturn(member(3L, "MEMBER"));
+        when(taskMapper.findActive(1L, 10L)).thenReturn(Optional.of(task(2L, 2L)));
+        when(projectMapper.findActive(1L, 10L)).thenReturn(Optional.of(project("ARCHIVED")));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.create(1L, 10L, 3L, new CreateCommentRequest("x")));
+
+        assertEquals(ErrorCode.BUSINESS_CONFLICT, ex.errorCode());
         verify(commentMapper, never()).insert(any());
     }
 
@@ -132,6 +150,7 @@ class CommentServiceTest {
         TaskEntity task = new TaskEntity();
         task.setId(10L);
         task.setWorkspaceId(1L);
+        task.setProjectId(10L);
         task.setCreatedBy(createdBy);
         task.setAssigneeId(assigneeId);
         task.setTitle("Task");
@@ -157,5 +176,13 @@ class CommentServiceTest {
         member.setUserId(userId);
         member.setRole(role);
         return member;
+    }
+
+    private static ProjectEntity project(String status) {
+        ProjectEntity project = new ProjectEntity();
+        project.setId(10L);
+        project.setWorkspaceId(1L);
+        project.setStatus(status);
+        return project;
     }
 }

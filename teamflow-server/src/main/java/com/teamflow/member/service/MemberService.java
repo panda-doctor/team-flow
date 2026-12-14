@@ -8,6 +8,7 @@ import com.teamflow.member.entity.WorkspaceMemberEntity;
 import com.teamflow.member.mapper.MemberRow;
 import com.teamflow.member.mapper.WorkspaceMemberMapper;
 import com.teamflow.workspace.security.WorkspaceAccess;
+import com.teamflow.realtime.RealtimeSessionRegistry;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,10 +23,13 @@ public class MemberService {
 
     private final WorkspaceMemberMapper memberMapper;
     private final WorkspaceAccess access;
+    private final RealtimeSessionRegistry sessionRegistry;
 
-    public MemberService(WorkspaceMemberMapper memberMapper, WorkspaceAccess access) {
+    public MemberService(WorkspaceMemberMapper memberMapper, WorkspaceAccess access,
+                         RealtimeSessionRegistry sessionRegistry) {
         this.memberMapper = memberMapper;
         this.access = access;
+        this.sessionRegistry = sessionRegistry;
     }
 
     public List<MemberDto> list(Long workspaceId, Long actorId) {
@@ -75,5 +79,7 @@ public class MemberService {
         }
 
         memberMapper.softDelete(workspaceId, targetUserId);
+        // 关闭被移除用户的实时会话，避免旧订阅继续接收工作区事件
+        sessionRegistry.closeUserSessions(targetUserId);
     }
 }

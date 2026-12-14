@@ -11,6 +11,8 @@ import com.teamflow.common.paging.PageQuery;
 import com.teamflow.domain.enums.WorkspaceRole;
 import com.teamflow.member.entity.WorkspaceMemberEntity;
 import com.teamflow.outbox.OutboxService;
+import com.teamflow.project.entity.ProjectEntity;
+import com.teamflow.project.mapper.ProjectMapper;
 import com.teamflow.task.entity.TaskEntity;
 import com.teamflow.task.mapper.TaskMapper;
 import com.teamflow.workspace.security.WorkspaceAccess;
@@ -34,13 +36,15 @@ public class CommentService {
     private final TaskMapper taskMapper;
     private final WorkspaceAccess access;
     private final OutboxService outboxService;
+    private final ProjectMapper projectMapper;
 
     public CommentService(CommentMapper commentMapper, TaskMapper taskMapper,
-                          WorkspaceAccess access, OutboxService outboxService) {
+                          WorkspaceAccess access, OutboxService outboxService, ProjectMapper projectMapper) {
         this.commentMapper = commentMapper;
         this.taskMapper = taskMapper;
         this.access = access;
         this.outboxService = outboxService;
+        this.projectMapper = projectMapper;
     }
 
     public PageResponse<CommentDto> list(Long workspaceId, Long taskId, Long userId, PageQuery page) {
@@ -57,6 +61,11 @@ public class CommentService {
     public CommentDto create(Long workspaceId, Long taskId, Long userId, CreateCommentRequest request) {
         access.requireAtLeast(workspaceId, userId, WorkspaceRole.MEMBER);
         TaskEntity task = requireTask(workspaceId, taskId);
+        ProjectEntity project = projectMapper.findActive(workspaceId, task.getProjectId())
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "项目不存在"));
+        if ("ARCHIVED".equals(project.getStatus())) {
+            throw new BusinessException(ErrorCode.BUSINESS_CONFLICT, "项目已归档，不能发表评论");
+        }
 
         CommentEntity comment = new CommentEntity();
         comment.setWorkspaceId(workspaceId);

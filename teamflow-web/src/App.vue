@@ -68,7 +68,9 @@ watch(
   () => auth.accessToken,
   (token) => {
     if (token) {
-      connectRealtime(token, workspaceStore.currentId)
+      connectRealtime(token, workspaceStore.currentId, () => {
+        void auth.refreshSession()
+      })
     } else {
       disconnectRealtime()
     }

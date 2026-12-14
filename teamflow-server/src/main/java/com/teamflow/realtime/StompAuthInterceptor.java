@@ -29,10 +29,13 @@ public class StompAuthInterceptor implements ChannelInterceptor {
 
     private final JwtDecoder jwtDecoder;
     private final WorkspaceMemberMapper memberMapper;
+    private final RealtimeSessionRegistry sessionRegistry;
 
-    public StompAuthInterceptor(JwtDecoder jwtDecoder, WorkspaceMemberMapper memberMapper) {
+    public StompAuthInterceptor(JwtDecoder jwtDecoder, WorkspaceMemberMapper memberMapper,
+                                RealtimeSessionRegistry sessionRegistry) {
         this.jwtDecoder = jwtDecoder;
         this.memberMapper = memberMapper;
+        this.sessionRegistry = sessionRegistry;
     }
 
     @Override
@@ -61,6 +64,9 @@ public class StompAuthInterceptor implements ChannelInterceptor {
             accessor.setUser(new JwtAuthenticationToken(jwt));
             if (accessor.getSessionAttributes() != null) {
                 accessor.getSessionAttributes().put(USER_ATTRIBUTE, jwt.getSubject());
+            }
+            if (accessor.getSessionId() != null) {
+                sessionRegistry.bindUser(accessor.getSessionId(), Long.valueOf(jwt.getSubject()), jwt.getExpiresAt());
             }
         } catch (JwtException ex) {
             throw new MessageDeliveryException("无效或过期的 Access Token");

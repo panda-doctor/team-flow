@@ -9,7 +9,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.util.List;
@@ -30,26 +31,40 @@ public class OutboxPublisher {
     private final NotificationService notificationService;
     private final SimpMessagingTemplate messagingTemplate;
     private final JsonCodec jsonCodec;
+    private final TransactionTemplate transactionTemplate;
 
     public OutboxPublisher(OutboxMapper outboxMapper, NotificationService notificationService,
-                           SimpMessagingTemplate messagingTemplate, JsonCodec jsonCodec) {
+                           SimpMessagingTemplate messagingTemplate, JsonCodec jsonCodec,
+                           PlatformTransactionManager transactionManager) {
         this.outboxMapper = outboxMapper;
         this.notificationService = notificationService;
         this.messagingTemplate = messagingTemplate;
         this.jsonCodec = jsonCodec;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
     @Scheduled(fixedDelayString = "${app.outbox.poll-interval-ms:1000}")
-    @Transactional
     public void publishPending() {
-        List<OutboxEventEntity> events = outboxMapper.claimBatch(Instant.now(), BATCH_SIZE);
+        Instant now = Instant.now();
+        // 领取使用独立短事务提交，事件处理与失败标记各自独立事务，数据库异常也能正确累计重试
+        List<OutboxEventEntity> events = transactionTemplate.execute(status ->
+                outboxMapper.claimBatch(now, now.plusSeconds(30), BATCH_SIZE));
+        if (events == null || events.isEmpty()) {
+            return;
+        }
         for (OutboxEventEntity event : events) {
             try {
-                dispatch(event);
-                outboxMapper.markPublished(event.getId(), Instant.now());
+                transactionTemplate.executeWithoutResult(status -> {
+                    dispatch(event);
+                    outboxMapper.markPublished(event.getId(), Instant.now());
+                });
             } catch (RuntimeException ex) {
                 log.warn("Outbox dispatch failed for event {}: {}", event.getEventId(), ex.getMessage());
-                scheduleRetry(event);
+                try {
+                    transactionTemplate.executeWithoutResult(status -> scheduleRetry(event));
+                } catch (RuntimeException retryFailure) {
+                    log.error("Failed to persist retry for event {}", event.getEventId(), retryFailure);
+                }
             }
         }
     }

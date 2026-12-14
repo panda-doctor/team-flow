@@ -81,6 +81,17 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  /** 强制用 Refresh Cookie 换新 Access Token；供 WebSocket 会话过期后静默续期。 */
+  async function refreshSession(): Promise<void> {
+    try {
+      await http.get('/auth/csrf')
+      const response = await http.post<ApiEnvelope<AuthResponse>>('/auth/refresh', {})
+      applySession(response.data.data.accessToken, response.data.data.user)
+    } catch {
+      clear()
+    }
+  }
+
   return {
     accessToken,
     currentUser,
@@ -94,5 +105,6 @@ export const useAuthStore = defineStore('auth', () => {
     logout,
     register,
     bootstrap,
+    refreshSession,
   }
 })

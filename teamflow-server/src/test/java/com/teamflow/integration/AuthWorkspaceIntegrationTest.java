@@ -365,6 +365,47 @@ class AuthWorkspaceIntegrationTest {
         assertEquals("该评论已删除", json(comments.body(), "$.data.items[0].content"));
     }
 
+    @Test
+    void outboxRetryCounterAdvancesAfterDatabaseFailure() throws Exception {
+        Account alice = registerAndLogin("it-outbox-fail");
+        HttpResult workspace = send(alice.client(), "POST", "/api/workspaces",
+                "{\"name\":\"IT Outbox Fail\"}", alice.token(), null);
+        long workspaceId = jsonLong(workspace.body(), "$.data.id");
+
+        // 用触发器强制 notifications 插入失败，模拟投递阶段的数据库异常。
+        // 旧实现中 markRetry 与投递同事务，事务已中止导致 retry_count 永远为 0。
+        String payload = """
+                {"resourceType":"TASK","actorId":null,"recipientIds":[%d],"data":{"message":"forced"}}
+                """.formatted(alice.id());
+        jdbcTemplate.execute("""
+                CREATE OR REPLACE FUNCTION tf_fail_notification() RETURNS trigger AS $$
+                BEGIN RAISE EXCEPTION 'forced notification failure'; END;
+                $$ LANGUAGE plpgsql
+                """;
+        jdbcTemplate.execute("""
+                CREATE TRIGGER tf_fail_notification_trg BEFORE INSERT ON notifications
+                FOR EACH ROW EXECUTE FUNCTION tf_fail_notification()
+                """);
+        try {
+            jdbcTemplate.update("""
+                    INSERT INTO outbox_events (event_id, workspace_id, event_type, aggregate_id, payload, status, next_attempt_at)
+                    VALUES (gen_random_uuid(), ?, 'TASK_STATUS_CHANGED', 1, CAST(? AS jsonb), 'PENDING', now())
+                    """, workspaceId, payload);
+
+            long retry = 0;
+            for (int i = 0; i < 20 && retry == 0; i++) {
+                Thread.sleep(300);
+                retry = jdbcTemplate.queryForObject(
+                        "SELECT retry_count FROM outbox_events WHERE workspace_id = ?", Long.class, workspaceId);
+            }
+            assertTrue(retry >= 1, "数据库异常后 retry_count 必须递增");
+        } finally {
+            jdbcTemplate.execute("DROP TRIGGER IF EXISTS tf_fail_notification_trg ON notifications");
+            jdbcTemplate.execute("DROP FUNCTION IF EXISTS tf_fail_notification()");
+            jdbcTemplate.update("DELETE FROM outbox_events WHERE workspace_id = ?", workspaceId);
+        }
+    }
+
     private Account registerAndLogin(String prefix) throws Exception {
         String email = uniqueEmail(prefix);
         HttpClient client = newClient();

@@ -7,6 +7,7 @@ import com.teamflow.member.entity.WorkspaceMemberEntity;
 import com.teamflow.member.mapper.MemberRow;
 import com.teamflow.member.mapper.WorkspaceMemberMapper;
 import com.teamflow.workspace.security.WorkspaceAccess;
+import com.teamflow.realtime.RealtimeSessionRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -29,12 +30,14 @@ class MemberServiceTest {
     private WorkspaceMemberMapper memberMapper;
     @Mock
     private WorkspaceAccess access;
+    @Mock
+    private RealtimeSessionRegistry sessionRegistry;
 
     private MemberService service;
 
     @BeforeEach
     void setUp() {
-        service = new MemberService(memberMapper, access);
+        service = new MemberService(memberMapper, access, sessionRegistry);
     }
 
     @Test
@@ -127,6 +130,8 @@ class MemberServiceTest {
 
         verify(memberMapper).softDelete(1L, 200L);
         verify(memberMapper).softDelete(1L, 100L);
+        verify(sessionRegistry).closeUserSessions(200L);
+        verify(sessionRegistry).closeUserSessions(100L);
         verify(memberMapper, never()).updateRole(1L, 200L, WorkspaceRole.OWNER.name());
     }
 
