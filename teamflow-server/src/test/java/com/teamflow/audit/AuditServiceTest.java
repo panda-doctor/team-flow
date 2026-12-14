@@ -56,6 +56,18 @@ class AuditServiceTest {
     }
 
     @Test
+    void recordDropsSensitiveKeysInNestedObjects() {
+        service.record(1L, 2L, "TEST", "TASK", 3L,
+                Map.of("meta", Map.of("password", "nested-secret", "note", "ok")));
+
+        ArgumentCaptor<AuditLogEntity> captor = ArgumentCaptor.forClass(AuditLogEntity.class);
+        verify(auditLogMapper).insert(captor.capture());
+        String changes = captor.getValue().getChanges();
+        assertTrue(changes.contains("ok"));
+        assertFalse(changes.contains("nested-secret"));
+    }
+
+    @Test
     void onlyAdminCanQueryAuditLogs() {
         when(access.requireAtLeast(1L, 3L, WorkspaceRole.ADMIN))
                 .thenThrow(new BusinessException(ErrorCode.FORBIDDEN, "当前角色无法执行该操作"));

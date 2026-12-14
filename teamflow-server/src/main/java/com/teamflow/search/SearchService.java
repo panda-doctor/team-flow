@@ -5,6 +5,7 @@ import com.teamflow.common.error.BusinessException;
 import com.teamflow.common.error.ErrorCode;
 import com.teamflow.common.paging.PageQuery;
 import com.teamflow.document.dto.DocumentDto;
+import com.teamflow.document.dto.DocumentSummaryDto;
 import com.teamflow.document.mapper.DocumentMapper;
 import com.teamflow.workspace.security.WorkspaceAccess;
 import org.springframework.stereotype.Service;
@@ -26,7 +27,7 @@ public class SearchService {
         this.access = access;
     }
 
-    public PageResponse<DocumentDto> search(Long workspaceId, Long userId, String rawQuery, PageQuery page) {
+    public PageResponse<DocumentSummaryDto> search(Long workspaceId, Long userId, String rawQuery, PageQuery page) {
         access.requireMember(workspaceId, userId);
         String query = rawQuery == null ? "" : rawQuery.trim();
         if (query.isEmpty() || query.length() > 100) {
@@ -34,9 +35,9 @@ public class SearchService {
         }
         String pattern = "%" + escapeLike(query) + "%";
         long total = documentMapper.countSearch(workspaceId, pattern);
-        List<DocumentDto> items = documentMapper.search(workspaceId, pattern, query, page.size(), page.offset())
+        List<DocumentSummaryDto> items = documentMapper.search(workspaceId, pattern, query, page.size(), page.offset())
                 .stream()
-                .map(DocumentDto::from)
+                .map(DocumentSummaryDto::from)
                 .toList();
         return PageResponse.of(items, page.page(), page.size(), total);
     }

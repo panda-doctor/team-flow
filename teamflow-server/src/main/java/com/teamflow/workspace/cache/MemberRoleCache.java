@@ -10,6 +10,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import java.time.Duration;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 工作区成员角色缓存：Key 强制包含 workspaceId，TTL 兜底；
@@ -23,6 +24,7 @@ public class MemberRoleCache {
 
     private final StringRedisTemplate redis;
     private final Duration ttl;
+    private final AtomicLong lastWarningAt = new AtomicLong(0);
 
     public MemberRoleCache(StringRedisTemplate redis,
                            @Value("${app.cache.member-ttl:60s}") Duration ttl) {
@@ -35,7 +37,7 @@ public class MemberRoleCache {
             String value = redis.opsForValue().get(key(workspaceId, userId));
             return Optional.ofNullable(value);
         } catch (RuntimeException ex) {
-            log.warn("Member role cache unavailable: {}", ex.getMessage());
+            warnThrottled("Member role cache unavailable", ex);
             return Optional.empty();
         }
     }
@@ -44,7 +46,7 @@ public class MemberRoleCache {
         try {
             redis.opsForValue().set(key(workspaceId, userId), role, ttl);
         } catch (RuntimeException ex) {
-            log.warn("Member role cache write failed: {}", ex.getMessage());
+            warnThrottled("Member role cache write failed", ex);
         }
     }
 
@@ -52,7 +54,7 @@ public class MemberRoleCache {
         try {
             redis.delete(key(workspaceId, userId));
         } catch (RuntimeException ex) {
-            log.warn("Member role cache evict failed: {}", ex.getMessage());
+            warnThrottled("Member role cache evict failed", ex);
         }
     }
 
@@ -74,5 +76,14 @@ public class MemberRoleCache {
 
     private static String key(Long workspaceId, Long userId) {
         return PREFIX + workspaceId + ":" + userId;
+    }
+
+    /** Redis 故障时每 30 秒最多告警一次，避免权限检查刷日志。 */
+    private void warnThrottled(String message, RuntimeException ex) {
+        long now = System.currentTimeMillis();
+        long last = lastWarningAt.get();
+        if (now - last > 30_000 && lastWarningAt.compareAndSet(last, now)) {
+            log.warn("{}: {}", message, ex.getMessage());
+        }
     }
 }

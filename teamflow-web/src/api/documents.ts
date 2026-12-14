@@ -14,8 +14,21 @@ export interface DocumentItem {
   version: number
 }
 
-export async function listDocuments(workspaceId: number, page = 0, size = 20): Promise<PageData<DocumentItem>> {
-  const response = await http.get<ApiEnvelope<PageData<DocumentItem>>>(`/workspaces/${workspaceId}/documents`, {
+/** 列表/搜索只返回摘要，正文通过详情接口按需加载。 */
+export interface DocumentSummary {
+  id: number
+  workspaceId: number
+  title: string
+  summary: string
+  createdBy: number
+  updatedBy: number
+  createdAt: string
+  updatedAt: string
+  version: number
+}
+
+export async function listDocuments(workspaceId: number, page = 0, size = 20): Promise<PageData<DocumentSummary>> {
+  const response = await http.get<ApiEnvelope<PageData<DocumentSummary>>>(`/workspaces/${workspaceId}/documents`, {
     params: { page, size },
   })
   return response.data.data
@@ -45,8 +58,8 @@ export async function deleteDocument(workspaceId: number, documentId: number): P
 }
 
 export async function searchDocuments(workspaceId: number, q: string,
-                                      page = 0, size = 20): Promise<PageData<DocumentItem>> {
-  const response = await http.get<ApiEnvelope<PageData<DocumentItem>>>(
+                                      page = 0, size = 20): Promise<PageData<DocumentSummary>> {
+  const response = await http.get<ApiEnvelope<PageData<DocumentSummary>>>(
     `/workspaces/${workspaceId}/documents/search`, { params: { q, page, size } })
   return response.data.data
 }

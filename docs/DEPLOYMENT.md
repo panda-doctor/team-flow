@@ -109,6 +109,12 @@ Dockerfile 与各自服务源码同目录，使 Compose 的 `build.context` 与 
 - 生产 Cookie 必须启用 Secure、HttpOnly，并根据部署域名配置 SameSite 与 CSRF。
 - CORS 使用明确白名单，不使用生产环境 `*`。
 
+### 4.1 数据库扩展要求
+
+- V4 迁移会执行 `CREATE EXTENSION pg_trgm`。托管 PostgreSQL 若应用账号不是超级用户，需由 DBA 预装 `pg_trgm`，或显式授予 `CREATE EXTENSION` 权限，否则迁移会失败。
+- V6 迁移移除未使用的 `idx_document_search_fts`；`pg_trgm` 索引保留，用于文档部分匹配检索。
+- 升级前请确认 `pg_trgm` 已可用：`SELECT extname FROM pg_extension WHERE extname = 'pg_trgm';`
+
 ## 5. Docker Compose 设计
 
 下面是服务拓扑示意，正式使用时需要补全镜像锁定、环境变量、健康检查、资源限制、网络和日志策略。

@@ -94,7 +94,7 @@
 
 - 采用 PostgreSQL `pg_trgm` + `ILIKE` 部分匹配，按标题相似度排序；查询强制 `workspace_id` 过滤并转义 LIKE 通配符。
 - 不把 `simple` 全文配置当作中文分词：当前能力是“部分匹配”，完整中文分词需另行评审 zhparser 或外部搜索服务。
-- `V4__document_search_indexes.sql` 创建 title/content 的 GIN trigram 索引与 simple FTS 索引；POC 记录见 docs/SEARCH_POC.md，暂不承诺性能指标。
+- `V4__document_search_indexes.sql` 创建 title/content 的 GIN trigram 索引；simple FTS 索引经 POC 确认未被查询使用，已在 `V6` 中移除；POC 记录见 docs/SEARCH_POC.md，暂不承诺性能指标。
 - 搜索接口对用户维度限流（60 次/分钟），q 长度限制 1–100。
 
 ## ADR-018 文档编辑乐观锁

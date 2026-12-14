@@ -3,13 +3,13 @@
 import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { searchDocuments, type DocumentItem } from '@/api/documents'
+import { searchDocuments, type DocumentSummary } from '@/api/documents'
 
 const route = useRoute()
 const workspaceId = computed(() => Number(route.params.workspaceId))
 
 const keyword = ref('')
-const results = ref<DocumentItem[]>([])
+const results = ref<DocumentSummary[]>([])
 const total = ref(0)
 const page = ref(0)
 const size = 20
@@ -38,10 +38,6 @@ async function search(resetPage = true): Promise<void> {
   }
 }
 
-function snippet(document: DocumentItem): string {
-  const text = document.contentMd.replace(/[#*`>_-]/g, ' ').replace(/\s+/g, ' ').trim()
-  return text.length <= 160 ? text : `${text.slice(0, 160)}…`
-}
 </script>
 
 <template>
@@ -70,7 +66,7 @@ function snippet(document: DocumentItem): string {
       <el-empty v-else-if="!searched" description="输入关键词开始搜索" />
       <div v-for="document in results" :key="document.id" class="result">
         <div class="result-title">{{ document.title }}</div>
-        <div class="result-snippet">{{ snippet(document) || '（空文档）' }}</div>
+        <div class="result-snippet">{{ document.summary || '（空文档）' }}</div>
         <div class="result-meta">更新于 {{ new Date(document.updatedAt).toLocaleString() }}</div>
       </div>
       <el-pagination

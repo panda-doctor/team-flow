@@ -9,6 +9,7 @@ import com.teamflow.common.security.CurrentUser;
 import com.teamflow.document.DocumentService;
 import com.teamflow.document.dto.CreateDocumentRequest;
 import com.teamflow.document.dto.DocumentDto;
+import com.teamflow.document.dto.DocumentSummaryDto;
 import com.teamflow.document.dto.UpdateDocumentRequest;
 import com.teamflow.search.SearchService;
 import jakarta.validation.Valid;
@@ -54,10 +55,10 @@ public class DocumentController {
      * 文档分页列表
      */
     @GetMapping("/documents")
-    public ApiResponse<PageResponse<DocumentDto>> list(@AuthenticationPrincipal Jwt jwt,
-                                                       @PathVariable Long workspaceId,
-                                                       @RequestParam(required = false) Integer page,
-                                                       @RequestParam(required = false) Integer size) {
+    public ApiResponse<PageResponse<DocumentSummaryDto>> list(@AuthenticationPrincipal Jwt jwt,
+                                                              @PathVariable Long workspaceId,
+                                                              @RequestParam(required = false) Integer page,
+                                                              @RequestParam(required = false) Integer size) {
         return ApiResponse.success(documentService.list(workspaceId, CurrentUser.id(jwt),
                 PageQuery.of(page, size, null)));
     }
@@ -77,12 +78,17 @@ public class DocumentController {
      * 文档检索（按工作区隔离，按用户维度限流）
      */
     @GetMapping("/documents/search")
-    public ApiResponse<PageResponse<DocumentDto>> search(@AuthenticationPrincipal Jwt jwt,
-                                                         @PathVariable Long workspaceId,
-                                                         @RequestParam String q,
-                                                         @RequestParam(required = false) Integer page,
-                                                         @RequestParam(required = false) Integer size) {
+    public ApiResponse<PageResponse<DocumentSummaryDto>> search(@AuthenticationPrincipal Jwt jwt,
+                                                                @PathVariable Long workspaceId,
+                                                                @RequestParam String q,
+                                                                @RequestParam(required = false) Integer page,
+                                                                @RequestParam(required = false) Integer size) {
         Long userId = CurrentUser.id(jwt);
+        String query = q == null ? "" : q.trim();
+        if (query.isEmpty() || query.length() > 100) {
+            throw new com.teamflow.common.error.BusinessException(
+                    com.teamflow.common.error.ErrorCode.VALIDATION_ERROR, "搜索关键词长度需在 1-100 之间");
+        }
         rateLimitService.tryConsume("rate:search:user:" + userId, searchLimitPerMinute, Duration.ofMinutes(1))
                 .ifPresent(retryAfter -> {
                     throw new RateLimitedException(retryAfter);

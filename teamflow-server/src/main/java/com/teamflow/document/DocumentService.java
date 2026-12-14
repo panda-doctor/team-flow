@@ -7,6 +7,7 @@ import com.teamflow.common.error.ErrorCode;
 import com.teamflow.common.paging.PageQuery;
 import com.teamflow.document.dto.CreateDocumentRequest;
 import com.teamflow.document.dto.DocumentDto;
+import com.teamflow.document.dto.DocumentSummaryDto;
 import com.teamflow.document.dto.UpdateDocumentRequest;
 import com.teamflow.document.entity.DocumentEntity;
 import com.teamflow.document.mapper.DocumentMapper;
@@ -44,11 +45,11 @@ public class DocumentService {
         this.outboxService = outboxService;
     }
 
-    public PageResponse<DocumentDto> list(Long workspaceId, Long userId, PageQuery page) {
+    public PageResponse<DocumentSummaryDto> list(Long workspaceId, Long userId, PageQuery page) {
         access.requireMember(workspaceId, userId);
         long total = documentMapper.count(workspaceId);
-        List<DocumentDto> items = documentMapper.findPage(workspaceId, page.size(), page.offset()).stream()
-                .map(DocumentDto::from)
+        List<DocumentSummaryDto> items = documentMapper.findPage(workspaceId, page.size(), page.offset()).stream()
+                .map(DocumentSummaryDto::from)
                 .toList();
         return PageResponse.of(items, page.page(), page.size(), total);
     }

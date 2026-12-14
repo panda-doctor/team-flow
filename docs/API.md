@@ -326,6 +326,8 @@
 
 文档更新使用乐观锁：请求体必须携带最近一次读取到的 `version`，版本不匹配返回 409 `OPTIMISTIC_LOCK_CONFLICT`；`version` 由文档详情/列表接口返回。
 
+文档列表与搜索返回摘要（`summary`，不含 `contentMd`）；完整正文通过文档详情接口按需加载。
+
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/workspaces/{workspaceId}/documents` | 文档分页列表 |

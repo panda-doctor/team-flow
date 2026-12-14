@@ -11,6 +11,7 @@ const handlers = {
   tasks: new Set<Handler>(),
   comments: new Set<Handler>(),
   notifications: new Set<Handler>(),
+  documents: new Set<Handler>(),
 }
 const statusListeners = new Set<(status: RealtimeStatus) => void>()
 
@@ -51,6 +52,11 @@ export function onNotificationEvent(handler: Handler): () => void {
   return () => handlers.notifications.delete(handler)
 }
 
+export function onDocumentEvent(handler: Handler): () => void {
+  handlers.documents.add(handler)
+  return () => handlers.documents.delete(handler)
+}
+
 function dispatch(target: Set<Handler>, body: string): void {
   let payload: Record<string, unknown>
   try {
@@ -74,6 +80,8 @@ function resubscribe(): void {
       (message) => dispatch(handlers.tasks, message.body)))
     subscriptions.push(client.subscribe(`/topic/workspaces/${workspaceId}/comments`,
       (message) => dispatch(handlers.comments, message.body)))
+    subscriptions.push(client.subscribe(`/topic/workspaces/${workspaceId}/documents`,
+      (message) => dispatch(handlers.documents, message.body)))
   }
 }
 

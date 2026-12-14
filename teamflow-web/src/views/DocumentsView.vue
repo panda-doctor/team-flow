@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 文档中心：列表 + Markdown 编辑/预览 + 新建/保存/删除；VIEWER 只读。
-import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -13,6 +13,7 @@ import {
   listDocuments,
   updateDocument,
   type DocumentItem,
+  type DocumentSummary,
 } from '@/api/documents'
 
 const route = useRoute()
@@ -21,7 +22,7 @@ const workspaceStore = useWorkspaceStore()
 const workspaceId = computed(() => Number(route.params.workspaceId))
 const canEdit = computed(() => workspaceStore.current?.role !== undefined && workspaceStore.current?.role !== 'VIEWER')
 
-const documents = ref<DocumentItem[]>([])
+const documents = ref<DocumentSummary[]>([])
 const total = ref(0)
 const page = ref(0)
 const size = 20
@@ -31,6 +32,10 @@ const saving = ref(false)
 const selected = ref<DocumentItem | null>(null)
 const mode = ref<'view' | 'edit' | 'create'>('view')
 const form = reactive({ title: '', contentMd: '' })
+const saved = reactive({ title: '', contentMd: '' })
+
+const isDirty = computed(() =>
+  mode.value !== 'view' && (form.title !== saved.title || form.contentMd !== saved.contentMd))
 
 const previewHtml = computed(() => DOMPurify.sanitize(marked.parse(form.contentMd || '') as string))
 
@@ -50,23 +55,55 @@ async function load(): Promise<void> {
   }
 }
 
-function selectDocument(document: DocumentItem): void {
-  selected.value = document
-  form.title = document.title
-  form.contentMd = document.contentMd
-  mode.value = 'view'
+async function selectDocument(document: DocumentSummary): Promise<void> {
+  if (!(await confirmDiscard())) {
+    return
+  }
+  try {
+    const detail = await getDocument(workspaceId.value, document.id)
+    selected.value = detail
+    form.title = detail.title
+    form.contentMd = detail.contentMd
+    Object.assign(saved, { title: detail.title, contentMd: detail.contentMd })
+    mode.value = 'view'
+  } catch {
+    ElMessage.error('加载文档失败')
+  }
 }
 
-function startCreate(): void {
+async function startCreate(): Promise<void> {
+  if (!(await confirmDiscard())) {
+    return
+  }
   selected.value = null
   form.title = ''
   form.contentMd = ''
+  Object.assign(saved, { title: '', contentMd: '' })
   mode.value = 'create'
 }
 
 function startEdit(): void {
   if (selected.value) {
+    Object.assign(saved, { title: form.title, contentMd: form.contentMd })
     mode.value = 'edit'
+  }
+}
+
+function cancelEdit(): void {
+  form.title = saved.title
+  form.contentMd = saved.contentMd
+  mode.value = 'view'
+}
+
+async function confirmDiscard(): Promise<boolean> {
+  if (!isDirty.value) {
+    return true
+  }
+  try {
+    await ElMessageBox.confirm('当前修改尚未保存，确认放弃？', '未保存的修改', { type: 'warning' })
+    return true
+  } catch {
+    return false
   }
 }
 
@@ -83,6 +120,7 @@ async function save(): Promise<void> {
         contentMd: form.contentMd,
       })
       selected.value = created
+      Object.assign(saved, { title: created.title, contentMd: created.contentMd })
       mode.value = 'view'
       ElMessage.success('文档已创建')
     } else if (selected.value) {
@@ -92,6 +130,7 @@ async function save(): Promise<void> {
         version: selected.value.version,
       })
       selected.value = updated
+      Object.assign(saved, { title: updated.title, contentMd: updated.contentMd })
       mode.value = 'view'
       ElMessage.success('文档已保存')
     }
@@ -103,6 +142,7 @@ async function save(): Promise<void> {
       selected.value = latest
       form.title = latest.title
       form.contentMd = latest.contentMd
+      Object.assign(saved, { title: latest.title, contentMd: latest.contentMd })
       mode.value = 'view'
       ElMessage.error('文档已被其他人修改，已加载最新版本，请重新编辑')
     } else {
@@ -140,10 +180,40 @@ watch(workspaceId, () => {
   page.value = 0
   mode.value = 'view'
   documents.value = []
+  form.title = ''
+  form.contentMd = ''
+  Object.assign(saved, { title: '', contentMd: '' })
   void load()
 })
 
-onMounted(load)
+function handleBeforeUnload(event: BeforeUnloadEvent): void {
+  if (isDirty.value) {
+    event.preventDefault()
+    event.returnValue = ''
+  }
+}
+
+onBeforeRouteLeave(async () => {
+  if (!isDirty.value) {
+    return true
+  }
+  return confirmDiscard()
+})
+onBeforeRouteUpdate(async () => {
+  if (!isDirty.value) {
+    return true
+  }
+  return confirmDiscard()
+})
+
+onMounted(() => {
+  window.addEventListener('beforeunload', handleBeforeUnload)
+  void load()
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('beforeunload', handleBeforeUnload)
+})
 </script>
 
 <template>
@@ -193,7 +263,7 @@ onMounted(load)
               <template v-if="canEdit">
                 <el-button v-if="mode === 'view'" @click="startEdit">编辑</el-button>
                 <el-button v-if="mode !== 'view'" type="primary" :loading="saving" @click="save">保存</el-button>
-                <el-button v-if="mode !== 'view'" @click="mode = 'view'">取消</el-button>
+                <el-button v-if="mode !== 'view'" @click="cancelEdit">取消</el-button>
                 <el-button v-if="mode === 'view' && selected" type="danger" plain @click="remove">删除</el-button>
               </template>
             </div>

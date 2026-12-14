@@ -14,8 +14,9 @@ import {
   listTaskDocuments,
   unlinkTaskDocument,
   type DocumentItem,
+  type DocumentSummary,
 } from '@/api/documents'
-import { onCommentEvent, onRealtimeStatus, onTaskEvent } from '@/realtime/stomp'
+import { onCommentEvent, onDocumentEvent, onRealtimeStatus, onTaskEvent } from '@/realtime/stomp'
 import {
   createTask,
   deleteTask,
@@ -77,7 +78,7 @@ const commentsLoading = ref(false)
 const commentInput = ref('')
 const commentSaving = ref(false)
 const taskDocuments = ref<DocumentItem[]>([])
-const workspaceDocuments = ref<DocumentItem[]>([])
+const workspaceDocuments = ref<DocumentSummary[]>([])
 const linkDocumentId = ref<number | null>(null)
 let hasLoaded = false
 let taskReloadTimer: ReturnType<typeof setTimeout> | null = null
@@ -248,7 +249,7 @@ async function loadLinkedDocuments(): Promise<void> {
   }
   try {
     taskDocuments.value = await listTaskDocuments(workspaceId.value, commentTask.value.id)
-    if (canEditTask.value && workspaceDocuments.value.length === 0) {
+    if (canEditTask.value) {
       workspaceDocuments.value = (await listDocuments(workspaceId.value, 0, 100)).items
     }
   } catch {
@@ -373,12 +374,18 @@ const offRealtimeStatus = onRealtimeStatus((status) => {
     }
   }
 })
+const offDocumentEvent = onDocumentEvent(() => {
+  if (commentVisible.value) {
+    void loadLinkedDocuments()
+  }
+})
 
 onMounted(load)
 onBeforeUnmount(() => {
   offTaskEvent()
   offCommentEvent()
   offRealtimeStatus()
+  offDocumentEvent()
   if (taskReloadTimer !== null) {
     clearTimeout(taskReloadTimer)
   }

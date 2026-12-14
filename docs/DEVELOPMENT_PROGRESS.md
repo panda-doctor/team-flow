@@ -134,6 +134,19 @@
 | P2 | 缺少真实 Redis 缓存测试 | 新增 Redis Testcontainers 测试（命中、失效、TTL、Key 隔离）与 afterCommit 单测 |
 | P2 | 文档更新无并发保护 | `documents.version` 乐观锁（V5）；更新带版本，冲突 409；前端冲突后加载最新版；补单测与实测 |
 
+### 第四周 P3 收尾（2026-12-14）
+
+| 问题 | 处理 |
+|---|---|
+| 未使用的 `idx_document_search_fts` | V6 迁移删除，POC/ADR 同步说明 |
+| 列表/搜索返回完整正文 | 新增 `DocumentSummaryDto`（含 160 字摘要），详情接口才返回 `contentMd`；前端按需加载 |
+| 审计嵌套对象脱敏 | `AuditService` 改为递归脱敏，补嵌套敏感 key 测试 |
+| 文档编辑未保存丢失 | 增加 dirty 标记、切换/新建/路由离开确认、`beforeunload` 提示 |
+| 任务抽屉文档下拉过期 | 每次打开重新加载工作区文档；订阅 `/topic/workspaces/{id}/documents` 实时刷新 |
+| 搜索校验顺序 | 先校验 q 再限流，非法查询不消耗配额；补控制器单测 |
+| Redis 故障日志刷屏 | 缓存告警 30 秒节流 |
+| `CREATE EXTENSION` 部署要求 | DEPLOYMENT.md 增加 pg_trgm 权限与预装说明 |
+
 ## 当前阻塞与风险
 
 | 项 | 影响 | 临时方案 |

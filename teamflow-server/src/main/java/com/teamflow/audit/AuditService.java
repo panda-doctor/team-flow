@@ -64,11 +64,33 @@ public class AuditService {
         }
         Map<String, Object> safe = new LinkedHashMap<>();
         changes.forEach((key, value) -> {
-            if (key != null && FORBIDDEN_KEYS.stream().noneMatch(forbidden ->
-                    key.toLowerCase().contains(forbidden.toLowerCase()))) {
-                safe.put(key, value);
+            if (isSafeKey(key)) {
+                safe.put(key, sanitizeValue(value));
             }
         });
         return safe;
+    }
+
+    /** 递归脱敏：嵌套对象与列表中的敏感 key 同样丢弃。 */
+    private static Object sanitizeValue(Object value) {
+        if (value instanceof Map<?, ?> map) {
+            Map<String, Object> nested = new LinkedHashMap<>();
+            map.forEach((key, nestedValue) -> {
+                String nestedKey = key == null ? null : String.valueOf(key);
+                if (isSafeKey(nestedKey)) {
+                    nested.put(nestedKey, sanitizeValue(nestedValue));
+                }
+            });
+            return nested;
+        }
+        if (value instanceof List<?> list) {
+            return list.stream().map(AuditService::sanitizeValue).toList();
+        }
+        return value;
+    }
+
+    private static boolean isSafeKey(String key) {
+        return key != null && FORBIDDEN_KEYS.stream().noneMatch(forbidden ->
+                key.toLowerCase().contains(forbidden.toLowerCase()));
     }
 }
