@@ -45,9 +45,7 @@ async function load(): Promise<void> {
     const data = await listDocuments(workspaceId.value, page.value, size)
     documents.value = data.items
     total.value = data.total
-    if (workspaceStore.workspaces.length === 0) {
-      await workspaceStore.load()
-    }
+    await workspaceStore.ensureLoaded(workspaceId.value)
   } catch {
     ElMessage.error('加载文档失败')
   } finally {
