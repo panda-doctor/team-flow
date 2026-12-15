@@ -4,11 +4,11 @@ server:
 
 spring:
   datasource:
-    username: ${DB_USERNAME}
-    password: ${DB_PASSWORD}
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:123456}
   data:
     redis:
-      password: ${REDIS_PASSWORD}
+      password: ${REDIS_PASSWORD:123456}
 
 app:
   trace:
