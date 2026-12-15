@@ -5,7 +5,13 @@ import { useAuthStore } from '@/stores/auth'
 const router = createRouter({
   history: createWebHistory(),
   routes: [
-    { path: '/', redirect: '/workspaces' },
+    {
+      // 根路径是产品入口：守卫恢复会话后按登录态分流到欢迎页或工作区
+      path: '/',
+      name: 'home',
+      component: () => import('@/views/welcome/WelcomePage.vue'),
+      meta: { public: true, standalone: true },
+    },
     {
       path: '/login',
       name: 'login',
@@ -17,6 +23,12 @@ const router = createRouter({
       name: 'register',
       component: () => import('@/views/RegisterView.vue'),
       meta: { public: true },
+    },
+    {
+      path: '/welcome',
+      name: 'welcome',
+      component: () => import('@/views/welcome/WelcomePage.vue'),
+      meta: { public: true, standalone: true },
     },
     {
       path: '/workspaces',
@@ -84,6 +96,9 @@ router.beforeEach(async (to) => {
   const auth = useAuthStore()
   // 首次导航前尝试用 Refresh Cookie 恢复会话
   await auth.bootstrap()
+  if (to.name === 'home') {
+    return { name: auth.isAuthenticated ? 'workspaces' : 'welcome' }
+  }
   if (!to.meta.public && !auth.isAuthenticated) {
     return { name: 'login', query: { redirect: to.fullPath } }
   }

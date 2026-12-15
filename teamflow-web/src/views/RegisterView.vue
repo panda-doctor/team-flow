@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 注册页：成功后自动登录并进入工作区列表。
 import { reactive, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 
@@ -82,6 +82,9 @@ async function onSubmit(): Promise<void> {
         <el-button link type="primary" @click="router.push({ name: 'login' })">去登录</el-button>
       </p>
     </el-form>
+    <p class="welcome-link">
+      <RouterLink :to="{ name: 'welcome' }">先看看 TeamFlow 能做什么 →</RouterLink>
+    </p>
   </section>
 </template>
 
@@ -95,5 +98,22 @@ async function onSubmit(): Promise<void> {
   margin-top: 12px;
   font-size: 13px;
   color: var(--tf-muted);
+}
+
+.welcome-link {
+  margin: 18px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--tf-border);
+  font-size: 13px;
+}
+
+.welcome-link a {
+  color: var(--tf-primary);
+  text-decoration: none;
+}
+
+.welcome-link a:hover,
+.welcome-link a:focus-visible {
+  text-decoration: underline;
 }
 </style>

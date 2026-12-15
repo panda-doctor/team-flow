@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 应用外壳：固定顶栏（工作区切换、实时状态、通知）+ 路由出口。
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { RouterLink, RouterView, useRouter } from 'vue-router'
+import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import { useWorkspaceStore } from '@/stores/workspace'
@@ -22,6 +22,13 @@ const auth = useAuthStore()
 const workspaceStore = useWorkspaceStore()
 const notifications = useNotificationStore()
 const router = useRouter()
+const route = useRoute()
+const standalone = computed(() => route.meta.standalone === true)
+// 首次导航会等待 auth.bootstrap()；直接打开入口页时先用深色底避免白屏闪烁
+const initialPath = typeof window !== 'undefined'
+  ? window.location.pathname.replace(/\/+$/, '') || '/'
+  : ''
+const welcomeEntry = initialPath === '/' || initialPath === '/welcome'
 
 const realtimeStatus = ref<RealtimeStatus>('idle')
 const notificationVisible = ref(false)
@@ -170,7 +177,12 @@ function messageOf(item: Notification): string {
 </script>
 
 <template>
-  <div class="app-shell">
+  <div v-if="route.matched.length === 0 && welcomeEntry" class="app-boot" aria-hidden="true">
+    <span class="app-boot__glow"></span>
+  </div>
+  <RouterView v-else-if="route.matched.length === 0" />
+  <RouterView v-else-if="standalone" />
+  <div v-else class="app-shell">
     <header class="app-header">
       <RouterLink class="brand" to="/">TeamFlow</RouterLink>
       <span class="tagline">多租户团队协作与任务管理</span>
@@ -244,6 +256,22 @@ function messageOf(item: Notification): string {
 </template>
 
 <style scoped>
+.app-boot {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  overflow: hidden;
+  background: #050814;
+}
+
+.app-boot__glow {
+  position: absolute;
+  inset: -25%;
+  background:
+    radial-gradient(circle at 50% 44%, rgba(99, 102, 241, 0.3), transparent 34%),
+    radial-gradient(circle at 62% 62%, rgba(56, 189, 248, 0.12), transparent 38%);
+}
+
 .header-right {
   margin-left: auto;
   display: flex;

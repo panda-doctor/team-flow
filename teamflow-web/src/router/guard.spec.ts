@@ -33,4 +33,39 @@ describe('router auth guard', () => {
 
     expect(router.currentRoute.value.name).toBe('workspaces')
   })
+
+  it('allows unauthenticated visitors to open the public welcome page', async () => {
+    authMock.isAuthenticated = false
+
+    await router.push('/welcome')
+
+    expect(router.currentRoute.value.name).toBe('welcome')
+    expect(router.currentRoute.value.meta.public).toBe(true)
+    expect(router.currentRoute.value.meta.standalone).toBe(true)
+  })
+
+  it('allows authenticated users to browse the welcome page without redirecting', async () => {
+    authMock.isAuthenticated = true
+
+    await router.push('/welcome')
+
+    expect(router.currentRoute.value.name).toBe('welcome')
+  })
+
+  it('resolves the root entry to the welcome page for unauthenticated visitors', async () => {
+    authMock.isAuthenticated = false
+
+    await router.push('/')
+
+    expect(router.currentRoute.value.name).toBe('welcome')
+    expect(router.currentRoute.value.fullPath).toBe('/welcome')
+  })
+
+  it('resolves the root entry to the workspace dashboard for authenticated users', async () => {
+    authMock.isAuthenticated = true
+
+    await router.push('/')
+
+    expect(router.currentRoute.value.name).toBe('workspaces')
+  })
 })
