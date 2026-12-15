@@ -10,6 +10,7 @@
 > 状态：R01–R23、P2-19 与 G1/G2 已提前达成；P3 H01–H05 范围内整改（P3-01～P3-10、P3-12～P3-18）完成；P3-11 随 W6-1 按用户 2026-12-14 指示停止，W6 部署交付与 G3/G4 签收同步停止。
 > 以下历史记录不改写；本节按实际执行追加证据。2026-12-14 至 2026-12-15 的验证均为本机真实运行结果。
 > 后续技术债：跨模块 Mapper 依赖已清零（2026-12-15），见“审计整改后技术债收口”。
+> 后续功能：产品欢迎页已合入（2026-12-15），前端 66 Vitest、21 条 E2E；欢迎页 6/6 通过，合入后全量 E2E 待复跑。
 
 | 日期/编号 | 计划任务 | 状态 | 完成内容 | 测试证据 | 遗留 |
 |---|---|---|---|---|---|
@@ -79,6 +80,12 @@
 | 日期 | 任务 | 状态 | 完成内容 | 测试证据 | 遗留 |
 |---|---|---|---|---|---|
 | 2026-12-15 | 跨模块 Mapper 依赖清零 | 完成 | 原 20 条冻结依赖全部迁移为 7 个模块 API 接口：`UserModuleApi`、`ProjectModuleApi`、`TaskModuleApi`、`MemberModuleApi`、`AuthSessionModuleApi`、`CommentModuleApi`、`DocumentModuleApi`；14 个调用方改为注入模块接口；`MyBatisConfig` 只扫描显式 `@Mapper`；`ModuleBoundaryTest` 移除历史例外清单 | `mvn -B clean verify`：240 tests / 0 failures / 0 errors / 0 skipped（含 40 个真实容器用例）；单元 + 覆盖率：200 tests / 75.82%（1781/2349）；`ModuleBoundaryTest` 2 条规则、跨模块 Mapper 例外 0；新增 `*ModuleApiImplTest`（7）与 `MyBatisConfigTest`（1）；集成上下文验证无重复 Bean | — |
+
+## 后续功能：产品欢迎页（2026-12-15）
+
+| 日期 | 任务 | 状态 | 完成内容 | 测试证据 | 遗留 |
+|---|---|---|---|---|---|
+| 2026-12-15 | 产品欢迎页与入口分流 | 完成 | 新增独立欢迎页、开场动效、Mega Menu、功能/安全/使用指南区块；根路径按登录态分流到欢迎页或工作区；登录/注册页增加欢迎页入口 | 前端 `typecheck`、`lint`、`test:coverage`（66 tests / 22 files，核心逻辑层行覆盖率 79.94%）、`build`、`check:bundle` 通过；欢迎页 E2E 6/6 通过；欢迎页合入前的完整 E2E 回归为 15/15，合入后共 21 条待全量复跑 | 合入后全量 E2E 待复跑；历史文档中的 57 Vitest / 15 E2E 为合入前记录 |
 
 ## 第一周（2026-12-14 至 2026-12-20）
 
@@ -264,7 +271,7 @@
 |---|---|---|
 | Windows 未安装 Docker | Testcontainers 集成测试无法执行 | 已解决：WSL Docker + Testcontainers 真实 PostgreSQL/Redis，40 个容器用例全部执行 |
 | Playwright 浏览器未安装 | 前端 E2E 未运行 | 已解决：本机 `D:\TestTools\playwright-browsers`，E2E 已纳入常规验证 |
-| 端到端脚本未入库 | CI 不覆盖接口契约 | 已解决：`teamflow-web/e2e/` 已入库并持续扩充，当前 15 条 E2E |
+| 端到端脚本未入库 | CI 不覆盖接口契约 | 已解决：`teamflow-web/e2e/` 已入库并持续扩充，当前 21 条 E2E（含欢迎页 6 条） |
 
 ## 每日记录模板
 

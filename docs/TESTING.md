@@ -290,7 +290,7 @@ cd teamflow-web
 npm run test:e2e
 ```
 
-- 本地使用 `dev` profile 与 dev 数据库，测试数据使用唯一邮箱/名称并在结束时软删除工作区，不连接生产库；E2E 已拆为 `core-flow`、`documents`、`notifications`、`permissions`、`smoke`、`ux` 六个文件共 15 条；
+- 本地使用 `dev` profile 与 dev 数据库，测试数据使用唯一邮箱/名称并在结束时软删除工作区，不连接生产库；E2E 已拆为 `core-flow`、`documents`、`notifications`、`permissions`、`smoke`、`ux`、`welcome` 七个文件共 21 条；
 - 所有创建资源的测试使用 `e2e/support.ts` 的 cleanup fixture，在 `try/finally` 中通过 API 软删除工作区；Playwright 启动后端时提高认证限流阈值，避免连续重跑误触 429。MVP 无账号删除接口，因此唯一 E2E 账号保留在开发库但不会复用或与工作区残留混淆；
 - CI 的 `e2e` job 使用独立 `postgres:17` 服务容器与带密码的 Redis 容器，自动安装 Chromium；
 - 测试优先使用角色/文本定位；`.el-dialog` 等 Element Plus 内部 class 仅在无稳定角色可用时使用；
@@ -396,10 +396,10 @@ Pull Request 至少执行：
 | WebSocket 移除/失效 | `removedMemberDoesNotReceiveNotificationsAfterReconnect`、`deletingWorkspaceClosesSubscribedWebSockets`、`disablingUserInvalidatesAccessTokenAndClosesSocket` | 通过 |
 | 缓存失效 | `MemberRoleCacheTest`（提交后二次删除）、`RedisMemberRoleCacheTest`（真实 Redis 命中/失效/TTL）、`WorkspaceAccessTest`（权限撤销后下一次读取立即生效）；授权路径已改为直接读库，不再以缓存作为授权事实 | 通过 |
 | 刷新并发 | `RefreshTokenServiceTest`：并发败者不撤销胜出者、宽限窗口内不误撤销、窗口外旧令牌重放撤销令牌族 | 通过 |
-| 前端 http/router/STOMP/组件/安全 | `src/api/http.spec.ts`、`httpSession.spec.ts`、`session.spec.ts`、`errors.spec.ts`、`src/router/guard.spec.ts`、`src/realtime/stomp.spec.ts`、`src/views/AccountView.spec.ts`、`src/stores/notifications.spec.ts`、`src/utils/markdown.spec.ts`、`src/utils/securityHeaders.spec.ts` | 57 个 Vitest 用例通过 |
-| E2E 拆分与清理 | `e2e/core-flow.spec.ts`、`e2e/documents.spec.ts`、`e2e/notifications.spec.ts`、`e2e/permissions.spec.ts`、`e2e/smoke.spec.ts`、`e2e/ux.spec.ts`；`e2e/support.ts` 的 cleanup fixture 在测试后 `finally` 中删除工作区 | 15/15 通过 |
+| 前端 http/router/STOMP/组件/安全 | 上述测试加上欢迎页组件测试 `src/views/welcome/components/MegaMenu.spec.ts`、`ProductShowcase.spec.ts`；当前共 22 个测试文件 | 66 个 Vitest 用例通过 |
+| E2E 拆分与清理 | `e2e/core-flow.spec.ts`、`e2e/documents.spec.ts`、`e2e/notifications.spec.ts`、`e2e/permissions.spec.ts`、`e2e/smoke.spec.ts`、`e2e/ux.spec.ts`、`e2e/welcome.spec.ts`；`e2e/support.ts` 的 cleanup fixture 在测试后 `finally` 中删除工作区 | 共 21 条；欢迎页 6/6 通过，其余 15 条在欢迎页合入前的完整回归中 15/15；合入后全量 21 条待复跑 |
 | E2E 401/角色/冲突/关联/通知/UX | 单次 401 触发刷新并重试；服务端撤销会话后实时连接失效并回登录；角色调整、VIEWER 只读与审计入口；文档冲突保留草稿并覆盖；任务评论抽屉关联/解除并实时同步另一客户端；通知超过 30 条加载更多、抽屉打开时实时刷新、已读失败提示；搜索/关联文档打开、文档中心实时刷新、404/403、键盘看板与 375/768/1440 响应式 | 通过 |
-| 覆盖率报告 | 后端 `./mvnw -Pcoverage clean verify`：200 个单元测试，JaCoCo 行覆盖率 75.82%（1781/2349）；完整 `mvn -B verify` 共 240 tests（含 40 个容器用例）、0 skipped；前端 `npm run test:coverage`：核心逻辑层行覆盖率 80.0%，门槛 70%；CI 上传两个 artifact | 已产出 |
+| 覆盖率报告 | 后端 `./mvnw -Pcoverage clean verify`：200 个单元测试，JaCoCo 行覆盖率 75.82%（1781/2349）；完整 `mvn -B verify` 共 240 tests（含 40 个容器用例）、0 skipped；前端 `npm run test:coverage`：22 个测试文件 / 66 个用例，核心逻辑层行覆盖率 79.94%，门槛 70%；CI 上传两个 artifact | 已产出 |
 | 容器测试不可跳过 | CI `backend` job 扫描 `target/surefire-reports/*.txt`，出现 `Skipped: [1-9]` 即失败；本次全量 40 个容器用例 40/40 | 通过（CI 配置已更新，未在 GitHub 实跑） |
 
 ### 14.2 P3 H01 回归清单（2026-12-14）
