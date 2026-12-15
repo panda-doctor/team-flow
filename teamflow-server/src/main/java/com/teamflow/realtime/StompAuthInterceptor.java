@@ -16,6 +16,8 @@ import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Component;
 
+import java.util.UUID;
+
 /**
  * STOMP 鉴权：CONNECT 校验 Authorization 头中的 JWT 并建立 Principal；
  * SUBSCRIBE 只允许成员订阅所属工作区 topic 或自己的 /user 队列；SEND 仅允许 /app/**。
@@ -66,7 +68,8 @@ public class StompAuthInterceptor implements ChannelInterceptor {
                 accessor.getSessionAttributes().put(USER_ATTRIBUTE, jwt.getSubject());
             }
             if (accessor.getSessionId() != null) {
-                sessionRegistry.bindUser(accessor.getSessionId(), Long.valueOf(jwt.getSubject()), jwt.getExpiresAt());
+                sessionRegistry.bindUser(accessor.getSessionId(), Long.valueOf(jwt.getSubject()),
+                        tokenFamily(jwt), jwt.getExpiresAt());
             }
         } catch (JwtException ex) {
             throw new MessageDeliveryException("无效或过期的 Access Token");
@@ -115,6 +118,18 @@ public class StompAuthInterceptor implements ChannelInterceptor {
             return Long.valueOf(rest.substring(0, slash));
         } catch (NumberFormatException ex) {
             throw new MessageDeliveryException("订阅地址中的工作区 ID 非法");
+        }
+    }
+
+    private static UUID tokenFamily(Jwt jwt) {
+        String sid = jwt.getClaimAsString("sid");
+        if (sid == null) {
+            return null;
+        }
+        try {
+            return UUID.fromString(sid);
+        } catch (IllegalArgumentException ex) {
+            return null;
         }
     }
 

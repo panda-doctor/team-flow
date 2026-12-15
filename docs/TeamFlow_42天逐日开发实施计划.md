@@ -6,6 +6,8 @@
 > 项目形态：前后端分离、模块化单体  
 > 适用基线：`PROJECT_PLAN.md`、`TECHNICAL_DESIGN.md`、`API.md`、`DEPLOYMENT.md`、`TESTING.md`
 
+> 审计整改补充（2026-12-15）：本计划保留 Day 01–35 的原始执行记录；测试数量、性能基线等结论已被 `docs/DEVELOPMENT_PROGRESS.md`、`docs/TESTING.md`、`docs/PERF_BASELINE.md` 的整改复核取代，尤其 Day 35 的旧 k6 结果仅作历史证据。
+
 ---
 
 ## 1. 计划目标与执行口径

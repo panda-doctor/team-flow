@@ -8,6 +8,9 @@ import com.teamflow.member.dto.MemberDto;
 import com.teamflow.member.entity.WorkspaceMemberEntity;
 import com.teamflow.member.mapper.MemberRow;
 import com.teamflow.member.mapper.WorkspaceMemberMapper;
+import com.teamflow.outbox.OutboxService;
+import com.teamflow.task.entity.TaskEntity;
+import com.teamflow.task.mapper.TaskMapper;
 import com.teamflow.workspace.security.WorkspaceAccess;
 import com.teamflow.realtime.RealtimeSessionRegistry;
 import com.teamflow.workspace.cache.MemberRoleCache;
@@ -15,6 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 成员模块入口：工作区成员列表、角色调整与成员移除。
@@ -28,15 +32,19 @@ public class MemberService {
     private final RealtimeSessionRegistry sessionRegistry;
     private final AuditService auditService;
     private final MemberRoleCache memberRoleCache;
+    private final TaskMapper taskMapper;
+    private final OutboxService outboxService;
 
     public MemberService(WorkspaceMemberMapper memberMapper, WorkspaceAccess access,
                          RealtimeSessionRegistry sessionRegistry, AuditService auditService,
-                         MemberRoleCache memberRoleCache) {
+                         MemberRoleCache memberRoleCache, TaskMapper taskMapper, OutboxService outboxService) {
         this.memberMapper = memberMapper;
         this.access = access;
         this.sessionRegistry = sessionRegistry;
         this.auditService = auditService;
         this.memberRoleCache = memberRoleCache;
+        this.taskMapper = taskMapper;
+        this.outboxService = outboxService;
     }
 
     public List<MemberDto> list(Long workspaceId, Long actorId) {
@@ -46,8 +54,8 @@ public class MemberService {
 
     @Transactional
     public MemberDto changeRole(Long workspaceId, Long actorId, Long targetUserId, WorkspaceRole newRole) {
-        WorkspaceMemberEntity actor = access.requireAtLeast(workspaceId, actorId, WorkspaceRole.ADMIN);
-        WorkspaceMemberEntity target = access.requireMember(workspaceId, targetUserId);
+        WorkspaceMemberEntity actor = access.requireAtLeastForUpdate(workspaceId, actorId, WorkspaceRole.ADMIN);
+        WorkspaceMemberEntity target = access.requireMemberForUpdate(workspaceId, targetUserId);
 
         if (newRole == WorkspaceRole.OWNER) {
             throw new BusinessException(ErrorCode.BUSINESS_CONFLICT, "OWNER 只能通过所有权转让获得");
@@ -63,10 +71,18 @@ public class MemberService {
             throw new BusinessException(ErrorCode.FORBIDDEN, "ADMIN 不能修改其他 ADMIN");
         }
 
-        memberMapper.updateRole(workspaceId, targetUserId, newRole.name());
+        if (memberMapper.updateRoleIfCurrent(workspaceId, targetUserId, target.getRole(), newRole.name()) != 1) {
+            throw new BusinessException(ErrorCode.BUSINESS_CONFLICT, "成员角色已被变更，请刷新后重试");
+        }
         memberRoleCache.evictAfterCommit(workspaceId, targetUserId);
         auditService.record(workspaceId, actorId, "MEMBER_ROLE_CHANGED", "MEMBER", targetUserId,
                 java.util.Map.of("from", target.getRole(), "to", newRole.name()));
+        outboxService.append("MEMBER_ROLE_CHANGED", workspaceId, "MEMBER", targetUserId, actorId,
+                List.of(targetUserId), Map.of(
+                        "message", "你的工作区角色已变更为 " + newRole.name(),
+                        "memberId", targetUserId,
+                        "from", target.getRole(),
+                        "to", newRole.name()));
         return memberMapper.findActiveByWorkspace(workspaceId).stream()
                 .filter(row -> row.getUserId().equals(targetUserId))
                 .findFirst()
@@ -76,8 +92,8 @@ public class MemberService {
 
     @Transactional
     public void remove(Long workspaceId, Long actorId, Long targetUserId) {
-        WorkspaceMemberEntity actor = access.requireAtLeast(workspaceId, actorId, WorkspaceRole.ADMIN);
-        WorkspaceMemberEntity target = access.requireMember(workspaceId, targetUserId);
+        WorkspaceMemberEntity actor = access.requireAtLeastForUpdate(workspaceId, actorId, WorkspaceRole.ADMIN);
+        WorkspaceMemberEntity target = access.requireMemberForUpdate(workspaceId, targetUserId);
 
         if (WorkspaceRole.OWNER.name().equals(target.getRole())) {
             throw new BusinessException(ErrorCode.BUSINESS_CONFLICT, "不能移除 OWNER，请先转让所有权");
@@ -88,10 +104,19 @@ public class MemberService {
             throw new BusinessException(ErrorCode.FORBIDDEN, "ADMIN 不能移除其他 ADMIN");
         }
 
-        memberMapper.softDelete(workspaceId, targetUserId);
+        if (memberMapper.softDeleteIfCurrent(workspaceId, targetUserId, target.getRole()) != 1) {
+            throw new BusinessException(ErrorCode.BUSINESS_CONFLICT, "成员状态已被变更，请刷新后重试");
+        }
+        for (TaskEntity task : taskMapper.clearAssignee(workspaceId, targetUserId)) {
+            auditService.record(workspaceId, actorId, "TASK_ASSIGNEE_CLEARED", "TASK", task.getId(),
+                    Map.of("title", task.getTitle(), "assigneeId", targetUserId));
+            outboxService.append("TASK_ASSIGNEE_CLEARED", workspaceId, "TASK", task.getId(), actorId,
+                    List.of(), Map.of("message", "任务「" + task.getTitle() + "」负责人已被移除",
+                            "taskId", task.getId(), "title", task.getTitle(), "assigneeId", targetUserId));
+        }
         memberRoleCache.evictAfterCommit(workspaceId, targetUserId);
         auditService.record(workspaceId, actorId, "MEMBER_REMOVED", "MEMBER", targetUserId,
-                java.util.Map.of("role", target.getRole()));
+                Map.of("role", target.getRole()));
         // 关闭被移除用户的实时会话，避免旧订阅继续接收工作区事件
         sessionRegistry.closeUserSessions(targetUserId);
     }

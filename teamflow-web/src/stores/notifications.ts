@@ -1,6 +1,6 @@
-/** 通知状态：未读数、列表与已读操作；实时事件到达时只刷新未读数。 */
+/** 通知状态：未读数、分页列表与已读操作。 */
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import {
   getUnreadCount,
   listNotifications,
@@ -10,9 +10,14 @@ import {
 } from '@/api/notifications'
 
 export const useNotificationStore = defineStore('notifications', () => {
+  const pageSize = 30
   const items = ref<Notification[]>([])
   const unread = ref(0)
   const loading = ref(false)
+  const loadingMore = ref(false)
+  const total = ref(0)
+  const page = ref(0)
+  const hasMore = computed(() => items.value.length < total.value)
 
   async function refreshUnread(): Promise<void> {
     try {
@@ -25,12 +30,29 @@ export const useNotificationStore = defineStore('notifications', () => {
   async function load(): Promise<void> {
     loading.value = true
     try {
-      const page = await listNotifications(0, 30)
-      items.value = page.items
-      unread.value = page.items.filter((item) => item.readAt === null).length
+      const result = await listNotifications(0, pageSize)
+      items.value = result.items
+      total.value = result.total
+      page.value = 0
       await refreshUnread()
     } finally {
       loading.value = false
+    }
+  }
+
+  async function loadMore(): Promise<void> {
+    if (loadingMore.value || !hasMore.value) {
+      return
+    }
+    loadingMore.value = true
+    try {
+      const result = await listNotifications(page.value + 1, pageSize)
+      const existing = new Set(items.value.map((item) => item.id))
+      items.value = [...items.value, ...result.items.filter((item) => !existing.has(item.id))]
+      total.value = result.total
+      page.value += 1
+    } finally {
+      loadingMore.value = false
     }
   }
 
@@ -47,7 +69,23 @@ export const useNotificationStore = defineStore('notifications', () => {
   function clear(): void {
     items.value = []
     unread.value = 0
+    total.value = 0
+    page.value = 0
+    loadingMore.value = false
   }
 
-  return { items, unread, loading, load, refreshUnread, markRead, markAll, clear }
+  return {
+    items,
+    unread,
+    loading,
+    loadingMore,
+    total,
+    hasMore,
+    load,
+    loadMore,
+    refreshUnread,
+    markRead,
+    markAll,
+    clear,
+  }
 })

@@ -31,6 +31,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -86,13 +87,27 @@ class ProjectServiceTest {
     @Test
     void deleteCascadesTasksBeforeProject() {
         when(access.requireAtLeast(1L, 2L, WorkspaceRole.MANAGER)).thenReturn(member(2L, WorkspaceRole.MANAGER));
-        when(projectMapper.findActive(1L, 10L)).thenReturn(Optional.of(project(10L, "ACTIVE")));
+        when(projectMapper.findActiveForUpdate(1L, 10L)).thenReturn(Optional.of(project(10L, "ACTIVE")));
+        when(projectMapper.softDelete(1L, 10L)).thenReturn(1);
 
         service.delete(1L, 10L, 2L);
 
         InOrder order = inOrder(projectMapper);
+        order.verify(projectMapper).findActiveForUpdate(1L, 10L);
         order.verify(projectMapper).softDeleteTasks(1L, 10L);
         order.verify(projectMapper).softDelete(1L, 10L);
+    }
+
+    @Test
+    void deleteReturns404WhenConcurrentDeleteAlreadyWon() {
+        when(access.requireAtLeast(1L, 2L, WorkspaceRole.MANAGER)).thenReturn(member(2L, WorkspaceRole.MANAGER));
+        when(projectMapper.findActiveForUpdate(1L, 10L)).thenReturn(Optional.of(project(10L, "ACTIVE")));
+        when(projectMapper.softDelete(1L, 10L)).thenReturn(0);
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.delete(1L, 10L, 2L));
+
+        assertEquals(ErrorCode.RESOURCE_NOT_FOUND, ex.errorCode());
+        verifyNoInteractions(auditService);
     }
 
     @Test

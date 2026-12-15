@@ -10,7 +10,7 @@ export interface Project {
   name: string
   description: string | null
   status: ProjectStatus
-  ownerId: number | null
+  ownerId: number
   createdBy: number
   createdAt: string
   updatedAt: string

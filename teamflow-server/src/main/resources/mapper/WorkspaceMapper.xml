@@ -35,6 +35,19 @@
         WHERE id = #{id} AND deleted_at IS NULL
     </select>
 
+    <select id="findAnyById" resultMap="workspaceMap">
+        SELECT id, name, description, owner_id, deleted_at, created_at, updated_at
+        FROM workspaces
+        WHERE id = #{id}
+    </select>
+
+    <select id="findActiveForUpdate" resultMap="workspaceMap">
+        SELECT id, name, description, owner_id, deleted_at, created_at, updated_at
+        FROM workspaces
+        WHERE id = #{id} AND deleted_at IS NULL
+        FOR UPDATE
+    </select>
+
     <select id="findActiveByMember" resultMap="summaryMap">
         SELECT w.id, w.name, w.description, w.owner_id, w.created_at, m.role
         FROM workspaces w
@@ -56,9 +69,9 @@
         WHERE id = #{id} AND deleted_at IS NULL
     </update>
 
-    <update id="updateOwner">
+    <update id="updateOwnerIfCurrent">
         UPDATE workspaces SET owner_id = #{ownerId}, updated_at = now()
-        WHERE id = #{id} AND deleted_at IS NULL
+        WHERE id = #{id} AND owner_id = #{expectedOwnerId} AND deleted_at IS NULL
     </update>
 
     <!-- 删除工作区时级联软删除，历史与审计数据保留，见 docs/TECHNICAL_DESIGN.md 5.7 -->

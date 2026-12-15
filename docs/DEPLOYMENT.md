@@ -2,7 +2,7 @@
 
 > 文档版本：v1.0  
 > 状态：开发基线  
-> 更新日期：2026-12-13  
+> 更新日期：2026-12-15
 > 关联文档：[TECHNICAL_DESIGN.md](./TECHNICAL_DESIGN.md)、[API.md](./API.md)、[TESTING.md](./TESTING.md)
 
 ## 1. 部署目标与拓扑
@@ -16,7 +16,7 @@ Internet
 Nginx
    ├── /          → Vue 3 静态资源
    ├── /api/**    → backend:8080
-   └── /ws/**     → backend:8080 (WebSocket Upgrade)
+   └── /ws        → backend:8080 (WebSocket Upgrade)
                          │
                   ┌──────┴──────┐
                   ▼             ▼
@@ -27,7 +27,7 @@ Nginx
 
 - MVP 使用单个后端实例。
 - PostgreSQL 和 Redis 仅加入内部 Docker 网络，不向公网发布端口。
-- WebSocket Presence 使用单实例内存实现；不宣称支持多实例在线状态一致性。
+- 当前不实现 WebSocket Presence/在线状态；不得宣称支持多实例在线状态一致性。
 - Outbox 使用 PostgreSQL 后台投递器，不部署 RabbitMQ。
 - 文件或静态资源若后续需要持久化，必须单独定义存储方案及备份策略；当前 MVP 不把文件管理作为核心交付项。
 
@@ -92,22 +92,25 @@ Dockerfile 与各自服务源码同目录，使 Compose 的 `build.context` 与 
 | `DB_PASSWORD` | 数据库密码 | 是 |
 | `REDIS_HOST` / `REDIS_PORT` | Redis 地址 | 否 |
 | `REDIS_PASSWORD` | Redis 密码 | 是（如启用） |
-| `JWT_SECRET` 或密钥配置 | Token 签名密钥 | 是 |
+| `JWT_SECRET` | Token 签名密钥；生产必填且少于 32 字节或复用开发值将启动失败 | 是 |
 | `JWT_ACCESS_TTL` | Access Token 有效期 | 否 |
 | `JWT_REFRESH_TTL` | Refresh Token 有效期 | 否 |
-| `CORS_ALLOWED_ORIGINS` | 跨域白名单 | 否 |
-| `APP_BASE_URL` | Web 基础地址 | 否 |
+| `APP_WEBSOCKET_ALLOWED_ORIGINS` | 生产 WebSocket 允许来源（逗号分隔）；prod 必填 | 否 |
+| `RATE_LIMIT_AUTH_REGISTER_PER_MINUTE` | 注册限流（IP 与账号双桶） | 否 |
+| `RATE_LIMIT_AUTH_LOGIN_PER_MINUTE` | 登录限流（IP 与账号双桶） | 否 |
+| `RATE_LIMIT_AUTH_REFRESH_PER_MINUTE` | 刷新限流（IP） | 否 |
+| `RATE_LIMIT_SEARCH_PER_MINUTE` | 搜索限流（用户） | 否 |
 | `COOKIE_SECURE` | 是否启用 Secure Cookie | 否 |
 | `COOKIE_SAME_SITE` | Cookie SameSite 策略 | 否 |
-| `LOG_LEVEL` | 日志级别 | 否 |
 
 ### 4.1 配置要求
 
 - 不允许在 YAML、Dockerfile、代码或仓库中硬编码生产凭证。
 - JWT 密钥必须满足安全随机性要求，并通过 Secret 管理。
+- 不再隐式激活 `dev` profile；生产必须显式设置 `SPRING_PROFILES_ACTIVE=prod`，本地开发显式设置 `dev`。`prod` 下缺少 `JWT_SECRET` 或复用仓库开发密钥会阻止启动；`APP_WEBSOCKET_ALLOWED_ORIGINS` 为空或为 `*` 同样阻止启动。
 - 测试、开发、生产环境使用不同凭证。
 - 生产 Cookie 必须启用 Secure、HttpOnly，并根据部署域名配置 SameSite 与 CSRF。
-- CORS 使用明确白名单，不使用生产环境 `*`。
+- 生产仅信任 Nginx 传入的 `X-Forwarded-*`（`server.forward-headers-strategy: native`）；后端端口不直接暴露。认证限流按真实客户端 IP 与归一化账号双维度计算。
 
 ### 4.1 数据库扩展要求
 
@@ -224,10 +227,11 @@ networks:
 - HTTP 80 仅用于跳转 HTTPS（本地开发场景除外）。
 - `/` 转发或提供前端静态资源。
 - `/api/` 反向代理到后端。
-- `/ws/` 配置 `Upgrade` 和 `Connection` 头，允许 WebSocket Upgrade。
+- `/ws` 精确匹配并配置 `Upgrade` 和 `Connection` 头，允许 WebSocket Upgrade；不要使用只匹配 `/ws/` 的前缀配置。
 - 合理配置请求体大小、超时和代理头。
 - TLS 使用受信任证书，定期续期。
 - 不对公网暴露数据库、Redis 或 Actuator 敏感端点。
+- 统一响应头：`Referrer-Policy: strict-origin-when-cross-origin`、`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`，以及限制同源脚本的 CSP；连接来源允许 `ws:`/`wss:` scheme、图片来源允许 HTTPS，是当前显式放宽项。配置位于 `deploy/nginx/default.conf`，由前端配置测试校验关键头与允许范围。
 
 WebSocket 代理需要保留 Upgrade 相关请求头，并设置适合长连接的读超时。Nginx 超时、应用 WebSocket 心跳和客户端重连策略应配套验证。
 
@@ -306,6 +310,26 @@ Docker Build
 - 禁止记录密码、Token、Cookie、密钥及敏感请求体。
 - 监控 Outbox 待投递数量、失败数、最老待处理事件年龄。
 - 对 5xx 比例、数据库不可用、磁盘空间不足和备份失败设置告警。
+
+### 10.3 Outbox DEAD 事件运维
+
+Outbox worker 连续失败达到 5 次后进入 `DEAD`，不会继续自动重试。运维人员先执行
+`deploy/scripts/outbox-dead-list.sql` 查看事件与 `last_error`，定位数据库/代码原因并修复后，
+再执行 `deploy/scripts/outbox-dead-replay.sql` 重投单个事件：
+
+```bash
+docker compose exec -T postgres psql -U "$DB_USERNAME" -d "$DB_NAME" \
+  -v outbox_id=123 -f /path/to/outbox-dead-replay.sql
+```
+
+重投会重置 `retry_count`、租约与错误信息；不要在没有确认问题已修复时批量重投。
+不提供公开业务接口，避免越权查询或重放事件。
+
+### 10.4 任务-文档关联保留与清理
+
+MVP 不物理清理任务/文档软删除后的 `task_documents` 行：这些行用于保留关联历史，API 查询会连接任务与文档并过滤 `deleted_at IS NULL`。V11 为反向查询增加 `(workspace_id, document_id)` 索引，并替换通知用户维度索引。
+
+使用 `deploy/scripts/task-document-orphan-report.sql` 定期查看各工作区已不再可见的关联数量；当前策略是“保留并监控”，不在业务事务或定时任务中自动删除。若容量评估后需要清理，必须备份、人工确认范围后执行受控 SQL，并同步该策略与审计记录。
 
 ## 11. 备份与恢复
 

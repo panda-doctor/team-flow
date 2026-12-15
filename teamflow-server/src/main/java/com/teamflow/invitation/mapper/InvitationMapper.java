@@ -24,4 +24,7 @@ public interface InvitationMapper {
     int markRevoked(@Param("id") Long id, @Param("workspaceId") Long workspaceId);
 
     int countPending(@Param("workspaceId") Long workspaceId, @Param("email") String email);
+
+    /** 重新邀请前先关闭已过期但仍占用 pending 唯一约束的邀请。 */
+    int revokeExpired(@Param("workspaceId") Long workspaceId, @Param("email") String email);
 }

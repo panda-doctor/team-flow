@@ -7,6 +7,11 @@ spring:
     redis:
       password: ${REDIS_PASSWORD:123456}
 
+app:
+  jwt:
+    # 仅本地开发；部署环境禁用 dev profile，prod 会拒绝该默认值
+    secret: ${JWT_SECRET:dev-only-teamflow-jwt-secret-change-me-32bytes}
+
 logging:
   level:
     # Mapper 接口所在包：MyBatis 以 Mapper 全限定名为 logger 输出 SQL 与参数

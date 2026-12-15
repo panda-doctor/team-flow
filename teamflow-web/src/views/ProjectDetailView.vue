@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 项目看板：五列拖拽、任务增删改、状态机与乐观锁由后端校验，失败后重新拉取。
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import { useWorkspaceStore } from '@/stores/workspace'
@@ -17,6 +17,7 @@ import {
   type DocumentSummary,
 } from '@/api/documents'
 import { onCommentEvent, onDocumentEvent, onRealtimeStatus, onTaskEvent } from '@/realtime/stomp'
+import { apiErrorMessage, toApiError } from '@/api/errors'
 import {
   createTask,
   deleteTask,
@@ -41,6 +42,8 @@ const canEditTask = computed(() => role.value !== undefined && role.value !== 'V
 const canManage = computed(() => canManageProjects(role.value))
 
 const project = ref<Project | null>(null)
+const loadError = ref<string | null>(null)
+const writable = computed(() => canEditTask.value && project.value?.status !== 'ARCHIVED')
 const tasks = ref<Task[]>([])
 const members = ref<Member[]>([])
 const loading = ref(false)
@@ -100,15 +103,23 @@ function memberName(userId: number | null): string {
 
 async function load(): Promise<void> {
   loading.value = true
+  loadError.value = null
   try {
     project.value = await getProject(workspaceId.value, projectId.value)
     members.value = await listMembers(workspaceId.value)
     tasks.value = await listAllTasks(workspaceId.value, projectId.value)
     hasLoaded = true
     await workspaceStore.ensureLoaded(workspaceId.value)
-  } catch {
-    ElMessage.error('项目不存在或无权访问')
-    await router.replace({ name: 'projects', params: { workspaceId: workspaceId.value } })
+  } catch (error) {
+    const status = toApiError(error).status
+    if (status === 404) {
+      await router.replace({ name: 'not-found', query: { message: '项目不存在或已不可见。' } })
+    } else if (status === 403) {
+      await router.replace({ name: 'forbidden', query: { message: '你没有权限查看该项目。' } })
+    } else {
+      loadError.value = apiErrorMessage(error, '项目加载失败，请稍后重试')
+      ElMessage.error(loadError.value)
+    }
   } finally {
     loading.value = false
   }
@@ -162,19 +173,14 @@ async function submit(): Promise<void> {
     dialogVisible.value = false
     await load()
   } catch (error) {
-    const status = (error as { response?: { status?: number } }).response?.status
-    ElMessage.error(status === 409 ? '任务已被他人修改，请刷新后重试' : '保存失败')
+    ElMessage.error(apiErrorMessage(error, '保存失败'))
     await load()
   } finally {
     saving.value = false
   }
 }
 
-async function moveTo(status: TaskStatus, before: Task | null): Promise<void> {
-  const task = dragging.value
-  if (!task) {
-    return
-  }
+async function performMove(task: Task, status: TaskStatus, before: Task | null): Promise<void> {
   const target = columnTasks(status).filter((item) => item.id !== task.id)
   const targetPosition = before ? before.position : (target.length > 0 ? target[target.length - 1]!.position + 1024 : 1024)
   try {
@@ -184,27 +190,73 @@ async function moveTo(status: TaskStatus, before: Task | null): Promise<void> {
       version: task.version,
     })
   } catch (error) {
-    const status0 = (error as { response?: { status?: number } }).response?.status
-    ElMessage.error(status0 === 409 ? '移动冲突：任务已被他人修改或状态不允许' : '移动失败')
-  } finally {
-    dragging.value = null
-    await load()
+    ElMessage.error(apiErrorMessage(error, '移动失败'))
   }
 }
 
-function onDragStart(task: Task): void {
+function onDragEnd(): void {
+  dragging.value = null
+}
+
+function resolveDropTask(event: DragEvent): Task | null {
+  const raw = event.dataTransfer?.getData('text/plain') ?? ''
+  const id = Number(raw)
+  if (Number.isInteger(id) && id > 0) {
+    return tasks.value.find((task) => task.id === id) ?? null
+  }
+  return dragging.value
+}
+
+async function moveDroppedTask(status: TaskStatus, before: Task | null, event: DragEvent): Promise<void> {
+  const task = resolveDropTask(event)
+  if (!task) {
+    return
+  }
+  await performMove(task, status, before)
+  dragging.value = null
+  await load()
+}
+
+async function moveTaskByKeyboard(task: Task, status: TaskStatus): Promise<void> {
+  await performMove(task, status, null)
+  await load()
+}
+
+function onTaskKeydown(event: KeyboardEvent, task: Task): void {
+  if (event.target !== event.currentTarget) {
+    return
+  }
+  if (!writable.value || !event.altKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) {
+    return
+  }
+  const currentIndex = columns.findIndex((column) => column.status === task.status)
+  const targetIndex = currentIndex + (event.key === 'ArrowRight' ? 1 : -1)
+  if (currentIndex < 0 || targetIndex < 0 || targetIndex >= columns.length) {
+    return
+  }
+  event.preventDefault()
+  event.stopPropagation()
+  void moveTaskByKeyboard(task, columns[targetIndex]!.status)
+}
+
+function onDragStart(task: Task, event: DragEvent): void {
   dragging.value = task
-}
-
-function onDropColumn(status: TaskStatus): void {
-  if (dragging.value) {
-    void moveTo(status, null)
+  event.dataTransfer?.setData('text/plain', String(task.id))
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move'
   }
 }
 
-function onDropBefore(status: TaskStatus, before: Task): void {
-  if (dragging.value && dragging.value.id !== before.id) {
-    void moveTo(status, before)
+function onDropColumn(status: TaskStatus, event: DragEvent): void {
+  if (resolveDropTask(event)) {
+    void moveDroppedTask(status, null, event)
+  }
+}
+
+function onDropBefore(status: TaskStatus, before: Task, event: DragEvent): void {
+  const task = resolveDropTask(event)
+  if (task && task.id !== before.id) {
+    void moveDroppedTask(status, before, event)
   }
 }
 
@@ -218,8 +270,8 @@ async function removeTask(task: Task): Promise<void> {
     await deleteTask(workspaceId.value, task.id)
     ElMessage.success('任务已删除')
     await load()
-  } catch {
-    ElMessage.error('删除失败，需要 MANAGER 及以上角色')
+  } catch (error) {
+    ElMessage.error(apiErrorMessage(error, '删除失败，需要 MANAGER 及以上角色'))
   }
 }
 
@@ -229,8 +281,8 @@ async function showHistory(task: Task): Promise<void> {
   historyLoading.value = true
   try {
     history.value = await listTaskHistory(workspaceId.value, task.id)
-  } catch {
-    ElMessage.error('加载历史失败')
+  } catch (error) {
+    ElMessage.error(apiErrorMessage(error, '加载历史失败'))
   } finally {
     historyLoading.value = false
   }
@@ -249,7 +301,7 @@ async function loadLinkedDocuments(): Promise<void> {
   }
   try {
     taskDocuments.value = await listTaskDocuments(workspaceId.value, commentTask.value.id)
-    if (canEditTask.value) {
+    if (writable.value) {
       workspaceDocuments.value = (await listDocuments(workspaceId.value, 0, 100)).items
     }
   } catch {
@@ -265,8 +317,8 @@ async function linkDocument(): Promise<void> {
     await linkTaskDocument(workspaceId.value, commentTask.value.id, linkDocumentId.value)
     linkDocumentId.value = null
     await loadLinkedDocuments()
-  } catch {
-    ElMessage.error('关联文档失败')
+  } catch (error) {
+    ElMessage.error(apiErrorMessage(error, '关联文档失败'))
   }
 }
 
@@ -277,8 +329,8 @@ async function unlinkDocument(documentId: number): Promise<void> {
   try {
     await unlinkTaskDocument(workspaceId.value, commentTask.value.id, documentId)
     await loadLinkedDocuments()
-  } catch {
-    ElMessage.error('解除关联失败')
+  } catch (error) {
+    ElMessage.error(apiErrorMessage(error, '解除关联失败'))
   }
 }
 
@@ -289,8 +341,8 @@ async function loadComments(): Promise<void> {
   commentsLoading.value = true
   try {
     comments.value = await listAllComments(workspaceId.value, commentTask.value.id)
-  } catch {
-    ElMessage.error('加载评论失败')
+  } catch (error) {
+    ElMessage.error(apiErrorMessage(error, '加载评论失败'))
   } finally {
     commentsLoading.value = false
   }
@@ -307,8 +359,8 @@ async function submitComment(): Promise<void> {
     await createComment(workspaceId.value, task.id, content)
     commentInput.value = ''
     await loadComments()
-  } catch {
-    ElMessage.error('评论发送失败')
+  } catch (error) {
+    ElMessage.error(apiErrorMessage(error, '评论发送失败'))
   } finally {
     commentSaving.value = false
   }
@@ -321,13 +373,14 @@ async function removeComment(comment: Comment): Promise<void> {
   try {
     await deleteComment(workspaceId.value, commentTask.value.id, comment.id)
     await loadComments()
-  } catch {
-    ElMessage.error('删除评论失败，只有作者或 ADMIN 及以上可以删除')
+  } catch (error) {
+    ElMessage.error(apiErrorMessage(error, '删除评论失败，只有作者或 ADMIN 及以上可以删除'))
   }
 }
 
 function canDeleteComment(comment: Comment): boolean {
-  return comment.authorId === auth.currentUser?.id || role.value === 'OWNER' || role.value === 'ADMIN'
+  return writable.value
+    && (comment.authorId === auth.currentUser?.id || role.value === 'OWNER' || role.value === 'ADMIN')
 }
 
 async function toggleArchive(): Promise<void> {
@@ -340,8 +393,8 @@ async function toggleArchive(): Promise<void> {
       description: project.value.description ?? undefined,
       status: project.value.status === 'ACTIVE' ? 'ARCHIVED' : 'ACTIVE',
     })
-  } catch {
-    ElMessage.error('操作失败')
+  } catch (error) {
+    ElMessage.error(apiErrorMessage(error, '操作失败'))
   }
 }
 
@@ -403,53 +456,68 @@ onBeforeUnmount(() => {
         </p>
       </div>
       <div class="actions">
+        <el-button v-if="loadError" size="small" @click="load">重试</el-button>
         <el-button v-if="canManage" size="small" @click="toggleArchive">
           {{ project?.status === 'ACTIVE' ? '归档项目' : '恢复项目' }}
         </el-button>
-        <el-button v-if="canEditTask" type="primary" @click="openCreate">新建任务</el-button>
+        <el-button v-if="writable" type="primary" @click="openCreate">新建任务</el-button>
       </div>
     </div>
 
-    <div class="board">
-      <div
-        v-for="column in columns"
-        :key="column.status"
-        class="column"
-        @dragover.prevent
-        @drop="onDropColumn(column.status)"
-      >
-        <div class="column-head">
-          <span>{{ column.label }}</span>
-          <span class="count">{{ columnTasks(column.status).length }}</span>
-        </div>
-        <div class="cards">
-          <div
-            v-for="task in columnTasks(column.status)"
-            :key="task.id"
-            class="card"
-            :draggable="canEditTask"
-            @dragstart="onDragStart(task)"
-            @dragover.prevent
-            @drop.stop="onDropBefore(column.status, task)"
-          >
-            <div class="card-title">
-              <span>{{ task.title }}</span>
-              <el-tag size="small" :type="task.priority === 'URGENT' ? 'danger' : task.priority === 'HIGH' ? 'warning' : 'info'">
-                {{ task.priority }}
-              </el-tag>
-            </div>
-            <div class="card-meta">
-              <span>{{ memberName(task.assigneeId) }}</span>
-              <span v-if="task.dueDate">{{ task.dueDate }}</span>
-            </div>
-            <div class="card-actions">
-              <el-button v-if="canEditTask" link size="small" @click="openEdit(task)">编辑</el-button>
-              <el-button link size="small" @click="openComments(task)">评论</el-button>
-              <el-button link size="small" @click="showHistory(task)">历史</el-button>
-              <el-button v-if="canManage" link size="small" type="danger" @click="removeTask(task)">删除</el-button>
-            </div>
+    <el-alert v-if="loadError" type="error" :closable="false" :title="loadError" class="load-error" />
+
+    <p class="keyboard-hint">
+      拖拽任务可调整状态和顺序；键盘聚焦任务后按 Alt + ←/→ 可移动状态。
+    </p>
+    <div class="board-scroll">
+      <div class="board" role="region" aria-label="任务看板">
+        <div
+          v-for="column in columns"
+          :key="column.status"
+          class="column"
+          role="group"
+          :aria-label="`${column.label}：${columnTasks(column.status).length} 个任务`"
+          @dragover.prevent
+          @drop="onDropColumn(column.status, $event)"
+        >
+          <div class="column-head">
+            <span>{{ column.label }}</span>
+            <span class="count">{{ columnTasks(column.status).length }}</span>
           </div>
-          <el-empty v-if="columnTasks(column.status).length === 0" :image-size="40" description="拖拽任务到这里" />
+          <div class="cards" role="list">
+            <div
+              v-for="task in columnTasks(column.status)"
+              :key="task.id"
+              class="card"
+              role="listitem"
+              :tabindex="writable ? 0 : -1"
+              :aria-keyshortcuts="writable ? 'Alt+ArrowLeft Alt+ArrowRight' : undefined"
+              :draggable="writable"
+              @dragstart="onDragStart(task, $event)"
+              @dragend="onDragEnd"
+              @keydown="onTaskKeydown($event, task)"
+              @dragover.prevent
+              @drop.stop="onDropBefore(column.status, task, $event)"
+            >
+              <div class="card-title">
+                <span>{{ task.title }}</span>
+                <el-tag size="small" :type="task.priority === 'URGENT' ? 'danger' : task.priority === 'HIGH' ? 'warning' : 'info'">
+                  {{ task.priority }}
+                </el-tag>
+              </div>
+              <div class="card-meta">
+                <span>{{ memberName(task.assigneeId) }}</span>
+                <span v-if="task.dueDate">{{ task.dueDate }}</span>
+              </div>
+              <div class="card-actions">
+                <el-button v-if="writable" link size="small" @click="openEdit(task)">编辑</el-button>
+                <el-button link size="small" @click="openComments(task)">评论</el-button>
+                <el-button link size="small" @click="showHistory(task)">历史</el-button>
+                <el-button v-if="canManage" link size="small" type="danger" @click="removeTask(task)">删除</el-button>
+              </div>
+            </div>
+            <el-empty v-if="columnTasks(column.status).length === 0" :image-size="40" description="拖拽任务到这里" />
+          </div>
         </div>
       </div>
     </div>
@@ -499,12 +567,17 @@ onBeforeUnmount(() => {
           <div class="linked-title">关联文档</div>
           <el-empty v-if="taskDocuments.length === 0" :image-size="40" description="暂无关联文档" />
           <div v-for="document in taskDocuments" :key="document.id" class="linked-item">
-            <span>{{ document.title }}</span>
-            <el-button v-if="canEditTask" link size="small" type="danger" @click="unlinkDocument(document.id)">
+            <RouterLink
+              class="linked-title-link"
+              :to="{ name: 'documents', params: { workspaceId }, query: { documentId: document.id } }"
+            >
+              {{ document.title }}
+            </RouterLink>
+            <el-button v-if="writable" link size="small" type="danger" @click="unlinkDocument(document.id)">
               解除
             </el-button>
           </div>
-          <div v-if="canEditTask" class="link-form">
+          <div v-if="writable" class="link-form">
             <el-select v-model="linkDocumentId" placeholder="选择文档" size="small" clearable>
               <el-option
                 v-for="document in workspaceDocuments"
@@ -540,11 +613,13 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <template #footer>
-        <div v-if="canEditTask" class="comment-input">
+        <div v-if="writable" class="comment-input">
           <el-input v-model="commentInput" type="textarea" :rows="2" maxlength="5000" placeholder="写下评论…" />
           <el-button type="primary" size="small" :loading="commentSaving" @click="submitComment">发送</el-button>
         </div>
-        <span v-else class="muted">当前角色为只读，不能发表评论</span>
+        <span v-else class="muted">
+          {{ project?.status === 'ARCHIVED' ? '项目已归档，评论只读' : '当前角色为只读，不能发表评论' }}
+        </span>
       </template>
     </el-drawer>
   </section>
@@ -569,11 +644,27 @@ onBeforeUnmount(() => {
   gap: 8px;
 }
 
+.load-error {
+  margin-bottom: 12px;
+}
+
+.keyboard-hint {
+  color: var(--tf-muted);
+  font-size: 12px;
+  margin: 0 0 8px;
+}
+
+.board-scroll {
+  width: 100%;
+  overflow-x: auto;
+}
+
 .board {
   display: grid;
   grid-template-columns: repeat(5, minmax(200px, 1fr));
   gap: 12px;
   align-items: start;
+  min-width: 1060px;
 }
 
 .column {
@@ -607,7 +698,15 @@ onBeforeUnmount(() => {
   border-radius: 8px;
   padding: 10px;
   background: #fff;
+}
+
+.card[draggable="true"] {
   cursor: grab;
+}
+
+.card:focus-visible {
+  outline: 2px solid var(--tf-primary);
+  outline-offset: 2px;
 }
 
 .card-title {
@@ -681,9 +780,30 @@ onBeforeUnmount(() => {
   padding: 4px 0;
 }
 
+.linked-title-link {
+  color: var(--tf-primary);
+  text-decoration: none;
+}
+
+.linked-title-link:hover,
+.linked-title-link:focus-visible {
+  text-decoration: underline;
+}
+
 .link-form {
   display: flex;
   gap: 8px;
   margin-top: 8px;
+}
+
+@media (max-width: 640px) {
+  .page-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .actions {
+    flex-wrap: wrap;
+  }
 }
 </style>

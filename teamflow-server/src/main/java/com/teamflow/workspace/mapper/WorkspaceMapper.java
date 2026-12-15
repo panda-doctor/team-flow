@@ -15,13 +15,21 @@ public interface WorkspaceMapper {
 
     Optional<WorkspaceEntity> findActiveById(@Param("id") Long id);
 
+    /** 包含软删除工作区，仅用于删除后审计授权的显式判定。 */
+    Optional<WorkspaceEntity> findAnyById(@Param("id") Long id);
+
+    /** 工作区级变更（成员/角色/所有权/删除）统一先锁定工作区行。 */
+    Optional<WorkspaceEntity> findActiveForUpdate(@Param("id") Long id);
+
     List<WorkspaceSummaryRow> findActiveByMember(@Param("userId") Long userId);
 
     int update(@Param("id") Long id, @Param("name") String name, @Param("description") String description);
 
     int softDelete(@Param("id") Long id);
 
-    int updateOwner(@Param("id") Long id, @Param("ownerId") Long ownerId);
+    int updateOwnerIfCurrent(@Param("id") Long id,
+                             @Param("expectedOwnerId") Long expectedOwnerId,
+                             @Param("ownerId") Long ownerId);
 
     int softDeleteProjects(@Param("workspaceId") Long workspaceId);
 

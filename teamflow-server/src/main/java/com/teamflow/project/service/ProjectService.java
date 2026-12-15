@@ -80,7 +80,7 @@ public class ProjectService {
     @Transactional
     public ProjectDto update(Long workspaceId, Long projectId, Long userId, UpdateProjectRequest request) {
         access.requireAtLeast(workspaceId, userId, WorkspaceRole.MANAGER);
-        requireProject(workspaceId, projectId);
+        requireProjectForUpdate(workspaceId, projectId);
         projectMapper.update(workspaceId, projectId, request.name().trim(),
                 request.description(), request.status().name());
         auditService.record(workspaceId, userId, "PROJECT_UPDATED", "PROJECT", projectId,
@@ -91,14 +91,21 @@ public class ProjectService {
     @Transactional
     public void delete(Long workspaceId, Long projectId, Long userId) {
         access.requireAtLeast(workspaceId, userId, WorkspaceRole.MANAGER);
-        requireProject(workspaceId, projectId);
+        requireProjectForUpdate(workspaceId, projectId);
         projectMapper.softDeleteTasks(workspaceId, projectId);
-        projectMapper.softDelete(workspaceId, projectId);
+        if (projectMapper.softDelete(workspaceId, projectId) == 0) {
+            throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "项目不存在或已删除");
+        }
         auditService.record(workspaceId, userId, "PROJECT_DELETED", "PROJECT", projectId, Map.of());
     }
 
     private ProjectEntity requireProject(Long workspaceId, Long projectId) {
         return projectMapper.findActive(workspaceId, projectId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "项目不存在"));
+    }
+
+    private ProjectEntity requireProjectForUpdate(Long workspaceId, Long projectId) {
+        return projectMapper.findActiveForUpdate(workspaceId, projectId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "项目不存在"));
     }
 }

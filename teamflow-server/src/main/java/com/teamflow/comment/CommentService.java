@@ -26,7 +26,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 评论模块入口：成员可读、MEMBER 及以上可写；删除限作者本人或 ADMIN 及以上。
+ * 评论模块入口：成员可读、MEMBER 及以上可写；删除同样要求 MEMBER 及以上，且限作者本人或 ADMIN 及以上。
  * 评论写入与 Outbox 事件在同一事务提交，事件由投递器异步推送。
  */
 @Service
@@ -87,7 +87,6 @@ public class CommentService {
         data.put("taskId", taskId);
         data.put("taskTitle", task.getTitle());
         data.put("commentId", comment.getId());
-        data.put("excerpt", excerpt(comment.getContent()));
         recipients.removeIf(id -> id.equals(userId));
         outboxService.append("COMMENT_ADDED", workspaceId, "COMMENT", comment.getId(), userId, recipients, data);
 
@@ -97,15 +96,22 @@ public class CommentService {
 
     @Transactional
     public void delete(Long workspaceId, Long taskId, Long userId, Long commentId) {
-        WorkspaceMemberEntity member = access.requireMember(workspaceId, userId);
-        requireTask(workspaceId, taskId);
+        WorkspaceMemberEntity member = access.requireAtLeast(workspaceId, userId, WorkspaceRole.MEMBER);
+        TaskEntity task = requireTask(workspaceId, taskId);
         CommentEntity comment = commentMapper.findActive(workspaceId, taskId, commentId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "评论不存在"));
         boolean author = comment.getAuthorId().equals(userId);
         if (!author && !WorkspaceAccess.isAtLeast(member.getRole(), WorkspaceRole.ADMIN)) {
             throw new BusinessException(ErrorCode.FORBIDDEN, "只有作者或 ADMIN 及以上可以删除评论");
         }
-        commentMapper.softDelete(workspaceId, commentId);
+        ProjectEntity project = projectMapper.findActive(workspaceId, task.getProjectId())
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "项目不存在"));
+        if ("ARCHIVED".equals(project.getStatus())) {
+            throw new BusinessException(ErrorCode.BUSINESS_CONFLICT, "项目已归档，不能删除评论");
+        }
+        if (commentMapper.softDelete(workspaceId, commentId) == 0) {
+            throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "评论不存在或已删除");
+        }
         outboxService.append("COMMENT_DELETED", workspaceId, "COMMENT", commentId, userId, List.of(),
                 Map.of("taskId", taskId));
     }
@@ -115,7 +121,4 @@ public class CommentService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "任务不存在"));
     }
 
-    private static String excerpt(String content) {
-        return content.length() <= 80 ? content : content.substring(0, 80) + "…";
-    }
 }

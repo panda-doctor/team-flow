@@ -10,7 +10,7 @@ import java.time.Duration;
 @ConfigurationProperties(prefix = "app.jwt")
 public record JwtProperties(
         @DefaultValue("teamflow") String issuer,
-        @DefaultValue("dev-only-teamflow-jwt-secret-change-me-32bytes") String secret,
+        String secret,
         @DefaultValue("15m") Duration accessTtl,
         @DefaultValue("7d") Duration refreshTtl) {
 

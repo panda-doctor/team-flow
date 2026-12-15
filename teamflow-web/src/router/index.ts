@@ -24,6 +24,11 @@ const router = createRouter({
       component: () => import('@/views/WorkspaceListView.vue'),
     },
     {
+      path: '/account',
+      name: 'account',
+      component: () => import('@/views/AccountView.vue'),
+    },
+    {
       path: '/workspaces/:workspaceId',
       name: 'workspace-detail',
       component: () => import('@/views/WorkspaceDetailView.vue'),
@@ -32,6 +37,11 @@ const router = createRouter({
       path: '/workspaces/:workspaceId/projects',
       name: 'projects',
       component: () => import('@/views/ProjectListView.vue'),
+    },
+    {
+      path: '/workspaces/:workspaceId/audit',
+      name: 'audit',
+      component: () => import('@/views/AuditLogView.vue'),
     },
     {
       path: '/workspaces/:workspaceId/projects/:projectId',
@@ -49,11 +59,24 @@ const router = createRouter({
       component: () => import('@/views/SearchView.vue'),
     },
     {
-      path: '/invitations/:token/accept',
+      path: '/invitations/accept',
       name: 'accept-invitation',
       component: () => import('@/views/AcceptInvitationView.vue'),
     },
-    { path: '/:pathMatch(.*)*', redirect: '/' },
+    {
+      path: '/403',
+      name: 'forbidden',
+      component: () => import('@/views/ForbiddenView.vue'),
+    },
+    {
+      path: '/404',
+      name: 'not-found',
+      component: () => import('@/views/NotFoundView.vue'),
+    },
+    {
+      path: '/:pathMatch(.*)*',
+      component: () => import('@/views/NotFoundView.vue'),
+    },
   ],
 })
 

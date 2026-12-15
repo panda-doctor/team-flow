@@ -1,5 +1,6 @@
 // k6 混合场景：任务列表/看板、文档列表/搜索、通知、任务更新
-// 运行：k6 run --summary-export=perf/k6/result.json perf/k6/baseline.js
+// 运行：k6 run --summary-export=perf/k6/result-h05-raw.json perf/k6/baseline.js
+// 随后执行 node perf/k6/normalize-summary.mjs perf/k6/result-h05-raw.json perf/k6/result.json perf/k6/h05-meta.json
 // 环境变量：BASE_URL（默认 http://127.0.0.1:8080）、VUS（默认 20）、DURATION（默认 60s）
 import http from 'k6/http'
 import { check, sleep } from 'k6'

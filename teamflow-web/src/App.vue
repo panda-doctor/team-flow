@@ -2,6 +2,7 @@
 // 应用外壳：固定顶栏（工作区切换、实时状态、通知）+ 路由出口。
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useNotificationStore } from '@/stores/notifications'
@@ -14,6 +15,8 @@ import {
   setRealtimeWorkspace,
   type RealtimeStatus,
 } from '@/realtime/stomp'
+import { onSessionExpired } from '@/api/session'
+import { apiErrorMessage } from '@/api/errors'
 
 const auth = useAuthStore()
 const workspaceStore = useWorkspaceStore()
@@ -85,6 +88,9 @@ watch(
 
 const offNotification = onNotificationEvent(() => {
   void notifications.refreshUnread()
+  if (notificationVisible.value) {
+    void loadOpenNotifications()
+  }
 })
 const offStatus = onRealtimeStatus((status) => {
   realtimeStatus.value = status
@@ -92,10 +98,18 @@ const offStatus = onRealtimeStatus((status) => {
     void notifications.refreshUnread()
   }
 })
+const offSessionExpired = onSessionExpired(() => {
+  const current = router.currentRoute.value
+  // 首次导航尚未解析完成时 currentRoute 可能是 START_LOCATION，此时不能把公开页误跳登录。
+  if (current.matched.length > 0 && !current.meta.public) {
+    void router.replace({ name: 'login', query: { redirect: current.fullPath } })
+  }
+})
 
 onBeforeUnmount(() => {
   offNotification()
   offStatus()
+  offSessionExpired()
   disconnectRealtime()
 })
 
@@ -104,9 +118,49 @@ function onSwitch(workspaceId: number): void {
   void router.push({ name: 'workspace-detail', params: { workspaceId } })
 }
 
-function openNotifications(): void {
+function showNotificationError(error: unknown, fallback: string): void {
+  ElMessage.error(apiErrorMessage(error, fallback))
+}
+
+async function openNotifications(): Promise<void> {
   notificationVisible.value = true
-  void notifications.load()
+  try {
+    await notifications.load()
+  } catch (error) {
+    showNotificationError(error, '加载通知失败')
+  }
+}
+
+async function loadOpenNotifications(): Promise<void> {
+  try {
+    await notifications.load()
+  } catch (error) {
+    showNotificationError(error, '刷新通知失败')
+  }
+}
+
+async function loadMoreNotifications(): Promise<void> {
+  try {
+    await notifications.loadMore()
+  } catch (error) {
+    showNotificationError(error, '加载更多通知失败')
+  }
+}
+
+async function markNotificationRead(id: number): Promise<void> {
+  try {
+    await notifications.markRead(id)
+  } catch (error) {
+    showNotificationError(error, '标记已读失败')
+  }
+}
+
+async function markAllNotifications(): Promise<void> {
+  try {
+    await notifications.markAll()
+  } catch (error) {
+    showNotificationError(error, '全部标记已读失败')
+  }
 }
 
 function messageOf(item: Notification): string {
@@ -139,7 +193,9 @@ function messageOf(item: Notification): string {
         <el-badge :value="notifications.unread" :hidden="notifications.unread === 0">
           <el-button text size="small" @click="openNotifications">通知</el-button>
         </el-badge>
-        <span class="user">{{ auth.currentUser?.displayName }}</span>
+        <RouterLink class="user" to="/account" title="账号与安全">
+          {{ auth.currentUser?.displayName }} · 账号与安全
+        </RouterLink>
       </div>
     </header>
     <main class="app-main">
@@ -162,15 +218,24 @@ function messageOf(item: Notification): string {
               v-if="item.readAt === null"
               link
               size="small"
-              @click="notifications.markRead(item.id)"
+              @click="markNotificationRead(item.id)"
             >
               标记已读
             </el-button>
           </div>
         </div>
+        <div v-if="notifications.hasMore" class="notifications-more">
+          <el-button
+            size="small"
+            :loading="notifications.loadingMore"
+            @click="loadMoreNotifications"
+          >
+            加载更多
+          </el-button>
+        </div>
       </div>
       <template #footer>
-        <el-button size="small" :disabled="notifications.unread === 0" @click="notifications.markAll()">
+        <el-button size="small" :disabled="notifications.unread === 0" @click="markAllNotifications">
           全部已读
         </el-button>
       </template>
@@ -193,6 +258,7 @@ function messageOf(item: Notification): string {
 .user {
   font-size: 13px;
   color: var(--tf-muted);
+  text-decoration: none;
 }
 
 .notification {
@@ -214,5 +280,22 @@ function messageOf(item: Notification): string {
   margin-top: 6px;
   color: var(--tf-muted);
   font-size: 12px;
+}
+
+.notifications-more {
+  margin-top: 12px;
+  text-align: center;
+}
+
+@media (max-width: 768px) {
+  .header-right {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .workspace-switcher {
+    width: 140px;
+  }
 }
 </style>

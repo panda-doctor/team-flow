@@ -26,6 +26,10 @@ export default defineConfig({
       env: {
         // 本地凭据由后端 dev profile 提供，CI 通过服务容器与环境变量覆盖
         SPRING_PROFILES_ACTIVE: process.env.SPRING_PROFILES_ACTIVE ?? 'dev',
+        // E2E 会在单分钟内创建多组账号；认证限流由后端单测与 Redis 集成用例覆盖
+        RATE_LIMIT_AUTH_REGISTER_PER_MINUTE: '1000',
+        RATE_LIMIT_AUTH_LOGIN_PER_MINUTE: '1000',
+        RATE_LIMIT_AUTH_REFRESH_PER_MINUTE: '1000',
       },
     },
     {

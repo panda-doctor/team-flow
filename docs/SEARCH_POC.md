@@ -5,8 +5,9 @@
 ## 1. 方案
 
 - 主查询：`title ILIKE '%q%' OR content_md ILIKE '%q%'`，按 `similarity(title, q)` 排序。
-- 索引：`pg_trgm` GIN（title、content_md），另有 `to_tsvector('simple', title || ' ' || content_md)` 的 GIN 索引作为后续实验。
+- 索引：`pg_trgm` GIN（title、content_md）；未使用的 FTS 表达式索引已由 V6 移除。
 - 查询强制 `workspace_id = ? AND deleted_at IS NULL`；用户输入的 `%`、`_`、`\` 会被转义，避免扩大匹配范围。
+- 列表和搜索结果只从数据库投影前 1200 字符再生成 160 字摘要，正文匹配仍在数据库侧完成，不把全文传给应用层。
 - 明确不把 PostgreSQL `simple` 配置当作中文分词：当前能力是“部分匹配 + 相似度排序”，不是完整中文搜索。
 
 ## 2. 固定语料
@@ -41,15 +42,15 @@ Index Scan using idx_document_workspace on documents
   Execution Time: 0.096 ms
 ```
 
-结论：正确性已满足；GIN trigram 索引已创建，是否被选择取决于数据量与选择度，需在更大语料上复测后才能承诺性能指标（当前不承诺）。
+结论：正确性已满足；GIN trigram 索引已创建，默认小数据量是否被选择取决于统计信息与选择度，当前不承诺固定执行计划。自动化集成用例在关闭顺序扫描后对 `content_md ILIKE` 条件验证计划出现 `trgm` 索引，用于证明索引可用；带 `workspace_id` 等值条件的应用查询在极小语料下仍可能选择 `idx_document_workspace` + Filter，不等同于真实大语料性能结论。
 
 ## 5. 已知限制
 
-1. `simple` 不是中文分词，单字/两字查询在数据量大时可能退化为过滤扫描。
+1. 当前不是中文分词，单字/两字查询在数据量大时可能退化为过滤扫描（仍返回正确结果，但不承诺 GIN 加速）。
 2. 只按“包含”召回，不做同义词、拼音、繁简转换。
 3. 排序以标题相似度为主，正文命中的权重未单独建模。
 4. 结果按 `similarity(title)`、`updated_at`、`id` 稳定排序。
-5. `idx_document_search_fts` 为实验索引，当前查询未使用；`V6__drop_unused_search_index.sql` 已将其移除。
+5. FTS 表达式索引已由 `V6__drop_unused_search_index.sql` 移除；列表/搜索接口不返回正文，只返回摘要。
 
 ## 6. 决策
 

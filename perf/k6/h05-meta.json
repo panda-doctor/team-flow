@@ -1,0 +1,28 @@
+{
+  "run": "H05",
+  "date": "2026-12-15",
+  "k6Version": "k6.exe v2.4.0 (commit/dd9395906d, go1.26.11, windows/amd64)",
+  "command": "k6 run --summary-export=perf/k6/result-h05-raw.json --env BASE_URL=http://127.0.0.1:8081 --env VUS=20 --env DURATION=5m perf/k6/baseline.js",
+  "baseUrl": "http://127.0.0.1:8081",
+  "vus": 20,
+  "duration": "5m",
+  "rateLimits": {
+    "authLoginPerMinute": 1000,
+    "authRegisterPerMinute": 1000,
+    "authRefreshPerMinute": 1000,
+    "searchPerMinute": 1000
+  },
+  "precheck": {
+    "rawSummary": "perf/k6/result-h05-precheck-raw.json",
+    "note": "初跑使用默认搜索限流 60/分钟，出现 1 个 search 429/1,168 次搜索（失败率 0.017%，仍低于 1% 阈值）；最终基准显式提高搜索限流以隔离限流噪声。"
+  },
+  "dataset": {
+    "workspaces": 1,
+    "projects": 1,
+    "users": 5,
+    "tasks": 10000,
+    "documents": 10000
+  },
+  "infrastructure": "dedicated postgres:17 container teamflow-perf-pg (127.0.0.1:5433, database perfdb_h05), dedicated redis:7-alpine container teamflow-perf-redis (127.0.0.1:6380), backend jar target/teamflow-server-0.1.0-SNAPSHOT.jar on port 8081, SPRING_PROFILES_ACTIVE=dev, LOGGING_LEVEL_COM_TEAMFLOW=INFO",
+  "codeState": "uncommitted audit-remediation working tree, round 7 (2026-12-15)"
+}

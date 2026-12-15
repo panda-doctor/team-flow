@@ -1,9 +1,10 @@
 <script setup lang="ts">
 // 文档检索：工作区隔离的 ILIKE + trigram 相似度排序，单页 20 条。
 import { computed, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { searchDocuments, type DocumentSummary } from '@/api/documents'
+import { apiErrorMessage } from '@/api/errors'
 
 const route = useRoute()
 const workspaceId = computed(() => Number(route.params.workspaceId))
@@ -31,8 +32,8 @@ async function search(resetPage = true): Promise<void> {
     results.value = data.items
     total.value = data.total
     searched.value = true
-  } catch {
-    ElMessage.error('搜索失败，请稍后重试')
+  } catch (error) {
+    ElMessage.error(apiErrorMessage(error, '搜索失败，请稍后重试'))
   } finally {
     loading.value = false
   }
@@ -65,7 +66,12 @@ async function search(resetPage = true): Promise<void> {
       <el-empty v-if="searched && results.length === 0" description="没有匹配的文档" />
       <el-empty v-else-if="!searched" description="输入关键词开始搜索" />
       <div v-for="document in results" :key="document.id" class="result">
-        <div class="result-title">{{ document.title }}</div>
+        <RouterLink
+          class="result-title"
+          :to="{ name: 'documents', params: { workspaceId }, query: { documentId: document.id } }"
+        >
+          {{ document.title }}
+        </RouterLink>
         <div class="result-snippet">{{ document.summary || '（空文档）' }}</div>
         <div class="result-meta">更新于 {{ new Date(document.updatedAt).toLocaleString() }}</div>
       </div>
@@ -112,7 +118,15 @@ async function search(resetPage = true): Promise<void> {
 }
 
 .result-title {
+  display: inline-block;
   font-weight: 600;
+  color: var(--tf-primary);
+  text-decoration: none;
+}
+
+.result-title:hover,
+.result-title:focus-visible {
+  text-decoration: underline;
 }
 
 .result-snippet {

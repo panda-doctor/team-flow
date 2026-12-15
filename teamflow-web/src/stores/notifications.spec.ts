@@ -20,10 +20,22 @@ vi.mock('@/api/notifications', () => ({
 import { getUnreadCount, listNotifications, markAllNotificationsRead, markNotificationRead } from '@/api/notifications'
 import { useNotificationStore } from '@/stores/notifications'
 
+const defaultPage = {
+  items: [
+    { id: 1, workspaceId: 1, type: 'COMMENT_ADDED', payload: { message: 'new' }, readAt: null, createdAt: '' },
+    { id: 2, workspaceId: 1, type: 'TASK_ASSIGNED', payload: { message: 'read' }, readAt: '2026-12-14', createdAt: '' },
+  ],
+  page: 0,
+  size: 30,
+  total: 2,
+  totalPages: 1,
+}
+
 describe('notification store', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
-    vi.mocked(listNotifications).mockClear()
+    vi.mocked(listNotifications).mockReset()
+    vi.mocked(listNotifications).mockResolvedValue(defaultPage)
     vi.mocked(getUnreadCount).mockClear()
     vi.mocked(markNotificationRead).mockClear()
     vi.mocked(markAllNotificationsRead).mockClear()
@@ -61,5 +73,35 @@ describe('notification store', () => {
     store.clear()
     expect(store.items).toHaveLength(0)
     expect(store.unread).toBe(0)
+  })
+
+  it('loads additional pages, deduplicates ids and stops at total', async () => {
+    const store = useNotificationStore()
+    const third = {
+      id: 3,
+      workspaceId: 1,
+      type: 'INVITATION_ACCEPTED',
+      payload: { message: 'third' },
+      readAt: null,
+      createdAt: '',
+    }
+    vi.mocked(listNotifications)
+      .mockResolvedValueOnce({ ...defaultPage, items: defaultPage.items.slice(0, 2), total: 3 })
+      .mockResolvedValueOnce({
+        ...defaultPage,
+        items: [defaultPage.items[1]!, third],
+        page: 1,
+        total: 3,
+      })
+
+    await store.load()
+    expect(store.hasMore).toBe(true)
+    await store.loadMore()
+    expect(store.items.map((item) => item.id)).toEqual([1, 2, 3])
+    expect(store.hasMore).toBe(false)
+    expect(listNotifications).toHaveBeenLastCalledWith(1, 30)
+
+    await store.loadMore()
+    expect(listNotifications).toHaveBeenCalledTimes(2)
   })
 })

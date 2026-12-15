@@ -39,6 +39,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -79,9 +80,13 @@ class CommentServiceTest {
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<Long>> recipients = ArgumentCaptor.forClass(List.class);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, Object>> data = ArgumentCaptor.forClass(Map.class);
         verify(outboxService).append(eq("COMMENT_ADDED"), eq(1L), eq("COMMENT"), eq(50L), eq(3L),
-                recipients.capture(), anyMap());
+                recipients.capture(), data.capture());
         assertEquals(List.of(2L), recipients.getValue());
+        assertFalse(data.getValue().containsKey("excerpt"));
+        assertEquals("在任务「Task」中发表了评论", data.getValue().get("message"));
     }
 
     @Test
@@ -109,7 +114,7 @@ class CommentServiceTest {
 
     @Test
     void nonAuthorMemberCannotDeleteComment() {
-        when(access.requireMember(1L, 5L)).thenReturn(member(5L, "MEMBER"));
+        when(access.requireAtLeast(1L, 5L, WorkspaceRole.MEMBER)).thenReturn(member(5L, "MEMBER"));
         when(taskMapper.findActive(1L, 10L)).thenReturn(Optional.of(task(2L, 2L)));
         when(commentMapper.findActive(1L, 10L, 50L)).thenReturn(Optional.of(comment(50L, 3L, null)));
 
@@ -120,16 +125,59 @@ class CommentServiceTest {
     }
 
     @Test
+    void viewerAuthorCannotDeleteComment() {
+        when(access.requireAtLeast(1L, 3L, WorkspaceRole.MEMBER))
+                .thenThrow(new BusinessException(ErrorCode.FORBIDDEN, "当前角色无法执行该操作"));
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.delete(1L, 10L, 3L, 50L));
+
+        assertEquals(ErrorCode.FORBIDDEN, ex.errorCode());
+        verify(commentMapper, never()).softDelete(anyLong(), anyLong());
+    }
+
+    @Test
     void authorCanDeleteOwnComment() {
-        when(access.requireMember(1L, 3L)).thenReturn(member(3L, "MEMBER"));
+        when(access.requireAtLeast(1L, 3L, WorkspaceRole.MEMBER)).thenReturn(member(3L, "MEMBER"));
         when(taskMapper.findActive(1L, 10L)).thenReturn(Optional.of(task(2L, 2L)));
         when(commentMapper.findActive(1L, 10L, 50L)).thenReturn(Optional.of(comment(50L, 3L, null)));
+        when(projectMapper.findActive(1L, 10L)).thenReturn(Optional.of(project("ACTIVE")));
+        when(commentMapper.softDelete(1L, 50L)).thenReturn(1);
 
         service.delete(1L, 10L, 3L, 50L);
 
         verify(commentMapper).softDelete(1L, 50L);
         verify(outboxService).append(eq("COMMENT_DELETED"), eq(1L), eq("COMMENT"), eq(50L), eq(3L),
                 anyList(), anyMap());
+    }
+
+    @Test
+    void deleteReturns404WhenConcurrentDeleteAlreadyWon() {
+        when(access.requireAtLeast(1L, 3L, WorkspaceRole.MEMBER)).thenReturn(member(3L, "MEMBER"));
+        when(taskMapper.findActive(1L, 10L)).thenReturn(Optional.of(task(2L, 2L)));
+        when(commentMapper.findActive(1L, 10L, 50L)).thenReturn(Optional.of(comment(50L, 3L, null)));
+        when(projectMapper.findActive(1L, 10L)).thenReturn(Optional.of(project("ACTIVE")));
+        when(commentMapper.softDelete(1L, 50L)).thenReturn(0);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.delete(1L, 10L, 3L, 50L));
+
+        assertEquals(ErrorCode.RESOURCE_NOT_FOUND, ex.errorCode());
+        verifyNoInteractions(outboxService);
+    }
+
+    @Test
+    void cannotDeleteCommentOnArchivedProject() {
+        when(access.requireAtLeast(1L, 3L, WorkspaceRole.MEMBER)).thenReturn(member(3L, "MEMBER"));
+        when(taskMapper.findActive(1L, 10L)).thenReturn(Optional.of(task(2L, 2L)));
+        when(commentMapper.findActive(1L, 10L, 50L)).thenReturn(Optional.of(comment(50L, 3L, null)));
+        when(projectMapper.findActive(1L, 10L)).thenReturn(Optional.of(project("ARCHIVED")));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.delete(1L, 10L, 3L, 50L));
+
+        assertEquals(ErrorCode.BUSINESS_CONFLICT, ex.errorCode());
+        verify(commentMapper, never()).softDelete(anyLong(), anyLong());
+        verifyNoInteractions(outboxService);
     }
 
     @Test

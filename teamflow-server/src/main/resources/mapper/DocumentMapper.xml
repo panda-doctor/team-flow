@@ -24,7 +24,7 @@
     </insert>
 
     <select id="findPage" resultMap="documentMap">
-        SELECT id, workspace_id, title, content_md, created_by, updated_by,
+        SELECT id, workspace_id, title, LEFT(content_md, 1200) AS content_md, created_by, updated_by,
                deleted_at, created_at, updated_at, version
         FROM documents
         WHERE workspace_id = #{workspaceId} AND deleted_at IS NULL
@@ -57,7 +57,7 @@
     </update>
 
     <select id="search" resultMap="documentMap">
-        SELECT id, workspace_id, title, content_md, created_by, updated_by,
+        SELECT id, workspace_id, title, LEFT(content_md, 1200) AS content_md, created_by, updated_by,
                deleted_at, created_at, updated_at, version
         FROM documents
         WHERE workspace_id = #{workspaceId} AND deleted_at IS NULL

@@ -5,11 +5,13 @@ import com.teamflow.audit.AuditService;
 import com.teamflow.common.error.ErrorCode;
 import com.teamflow.domain.enums.WorkspaceRole;
 import com.teamflow.invitation.dto.CreateInvitationRequest;
+import com.teamflow.invitation.dto.InvitationCreatedDto;
 import com.teamflow.invitation.entity.InvitationEntity;
 import com.teamflow.invitation.mapper.InvitationMapper;
 import com.teamflow.member.entity.WorkspaceMemberEntity;
 import com.teamflow.member.mapper.MemberRow;
 import com.teamflow.member.mapper.WorkspaceMemberMapper;
+import com.teamflow.outbox.OutboxService;
 import com.teamflow.user.entity.UserEntity;
 import com.teamflow.user.mapper.UserMapper;
 import com.teamflow.workspace.entity.WorkspaceEntity;
@@ -30,8 +32,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -50,13 +55,15 @@ class InvitationServiceTest {
     private AuditService auditService;
     @Mock
     private MemberRoleCache memberRoleCache;
+    @Mock
+    private OutboxService outboxService;
 
     private InvitationService service;
 
     @BeforeEach
     void setUp() {
         service = new InvitationService(invitationMapper, memberMapper, userMapper, access, auditService,
-                memberRoleCache);
+                memberRoleCache, outboxService);
     }
 
     @Test
@@ -107,6 +114,27 @@ class InvitationServiceTest {
     }
 
     @Test
+    void revokesExpiredInvitationBeforeCreatingReplacement() {
+        when(access.requireAtLeast(1L, 100L, WorkspaceRole.ADMIN)).thenReturn(member(100L, WorkspaceRole.ADMIN));
+        when(memberMapper.findActiveByWorkspace(1L)).thenReturn(List.of());
+        when(invitationMapper.revokeExpired(1L, "bob@example.com")).thenReturn(1);
+        when(invitationMapper.countPending(1L, "bob@example.com")).thenReturn(0);
+        when(invitationMapper.insert(any())).thenAnswer(invocation -> {
+            InvitationEntity inserted = invocation.getArgument(0);
+            inserted.setId(9L);
+            return 1;
+        });
+
+        InvitationCreatedDto created = service.create(1L, 100L,
+                new CreateInvitationRequest("bob@example.com", WorkspaceRole.MEMBER));
+
+        assertEquals(9L, created.id());
+        var order = inOrder(invitationMapper);
+        order.verify(invitationMapper).revokeExpired(1L, "bob@example.com");
+        order.verify(invitationMapper).countPending(1L, "bob@example.com");
+    }
+
+    @Test
     void acceptsValidInvitationAndUpsertsMember() {
         InvitationEntity invitation = invitation(Instant.now().plusSeconds(3600));
         when(invitationMapper.findByTokenHash(anyString())).thenReturn(Optional.of(invitation));
@@ -119,6 +147,8 @@ class InvitationServiceTest {
 
         assertEquals(WorkspaceRole.MEMBER.name(), dto.role());
         verify(memberMapper).upsert(any(WorkspaceMemberEntity.class));
+        verify(outboxService).append(eq("INVITATION_ACCEPTED"), eq(1L), eq("INVITATION"), eq(5L),
+                eq(200L), eq(List.of(100L)), anyMap());
     }
 
     @Test
@@ -161,6 +191,7 @@ class InvitationServiceTest {
         entity.setWorkspaceId(1L);
         entity.setEmail("bob@example.com");
         entity.setRole(WorkspaceRole.MEMBER.name());
+        entity.setCreatedBy(100L);
         entity.setExpiresAt(expiresAt);
         return entity;
     }

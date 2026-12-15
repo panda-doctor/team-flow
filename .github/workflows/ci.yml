@@ -21,6 +21,36 @@ jobs:
           cache: maven
       - name: verify
         run: ./mvnw -B verify
+      - name: container tests must not be skipped
+        working-directory: teamflow-server
+        run: |
+          if grep -R -E 'Tests run:.*Skipped: [1-9]' target/surefire-reports/*.txt; then
+            echo "::error::Docker/Testcontainers tests were skipped; this gate requires real PostgreSQL and Redis containers."
+            exit 1
+          fi
+
+  backend-coverage:
+    name: backend-coverage
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: teamflow-server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: unit coverage
+        run: ./mvnw -B -Pcoverage verify
+      - name: upload backend coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-coverage
+          path: teamflow-server/target/site/jacoco
+          if-no-files-found: warn
 
   frontend:
     name: frontend
@@ -39,8 +69,15 @@ jobs:
         run: npm ci
       - name: lint
         run: npm run lint
-      - name: unit tests
-        run: npm run test:unit
+      - name: unit tests with coverage
+        run: npm run test:coverage
+      - name: upload frontend coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-coverage
+          path: teamflow-web/coverage
+          if-no-files-found: warn
       - name: build
         run: npm run build
 

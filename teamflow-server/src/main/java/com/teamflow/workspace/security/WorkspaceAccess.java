@@ -7,7 +7,6 @@ import com.teamflow.member.entity.WorkspaceMemberEntity;
 import com.teamflow.member.mapper.WorkspaceMemberMapper;
 import com.teamflow.workspace.entity.WorkspaceEntity;
 import com.teamflow.workspace.mapper.WorkspaceMapper;
-import com.teamflow.workspace.cache.MemberRoleCache;
 import org.springframework.stereotype.Service;
 
 import java.util.Map;
@@ -15,6 +14,7 @@ import java.util.Map;
 /**
  * 工作区级权限判定（多租户边界）。
  * 非成员一律按 404 处理，不暴露其他租户资源是否存在；成员但角色不足返回 403。
+ * 成员/角色始终从数据库读取；Redis 角色缓存不参与授权事实判定，避免撤销后的旧角色窗口。
  */
 @Service
 public class WorkspaceAccess {
@@ -28,13 +28,10 @@ public class WorkspaceAccess {
 
     private final WorkspaceMapper workspaceMapper;
     private final WorkspaceMemberMapper memberMapper;
-    private final MemberRoleCache memberRoleCache;
 
-    public WorkspaceAccess(WorkspaceMapper workspaceMapper, WorkspaceMemberMapper memberMapper,
-                           MemberRoleCache memberRoleCache) {
+    public WorkspaceAccess(WorkspaceMapper workspaceMapper, WorkspaceMemberMapper memberMapper) {
         this.workspaceMapper = workspaceMapper;
         this.memberMapper = memberMapper;
-        this.memberRoleCache = memberRoleCache;
     }
 
     public WorkspaceEntity requireWorkspace(Long workspaceId) {
@@ -42,21 +39,47 @@ public class WorkspaceAccess {
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "工作区不存在"));
     }
 
+    public WorkspaceEntity requireWorkspaceForUpdate(Long workspaceId) {
+        return workspaceMapper.findActiveForUpdate(workspaceId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "工作区不存在"));
+    }
+
+    /** 敏感写操作先锁工作区行，再读取数据库最新成员行，绕过角色缓存。 */
+    public WorkspaceMemberEntity requireAtLeastForUpdate(Long workspaceId, Long userId, WorkspaceRole minimum) {
+        requireWorkspaceForUpdate(workspaceId);
+        WorkspaceMemberEntity member = requireMemberForUpdate(workspaceId, userId);
+        if (!isAtLeast(member.getRole(), minimum)) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "当前角色无法执行该操作");
+        }
+        return member;
+    }
+
+    public WorkspaceMemberEntity requireMemberForUpdate(Long workspaceId, Long userId) {
+        return memberMapper.findActiveForUpdate(workspaceId, userId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "工作区不存在"));
+    }
+
+    /**
+     * 审计读取授权：活跃工作区沿用 ADMIN+；已软删工作区只允许最后一个 OWNER 查询，
+     * 其他用户统一返回 404，避免暴露已删除工作区的存在。
+     */
+    public void requireAuditReader(Long workspaceId, Long userId) {
+        WorkspaceEntity workspace = workspaceMapper.findAnyById(workspaceId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "工作区不存在"));
+        if (workspace.getDeletedAt() == null) {
+            requireAtLeast(workspaceId, userId, WorkspaceRole.ADMIN);
+            return;
+        }
+        if (!userId.equals(workspace.getOwnerId())) {
+            throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "工作区不存在");
+        }
+    }
+
     /** 要求是工作区成员，返回成员关系；非成员与不存在都返回 404。 */
     public WorkspaceMemberEntity requireMember(Long workspaceId, Long userId) {
         requireWorkspace(workspaceId);
-        var cachedRole = memberRoleCache.role(workspaceId, userId);
-        if (cachedRole.isPresent()) {
-            WorkspaceMemberEntity cached = new WorkspaceMemberEntity();
-            cached.setWorkspaceId(workspaceId);
-            cached.setUserId(userId);
-            cached.setRole(cachedRole.get());
-            return cached;
-        }
-        WorkspaceMemberEntity member = memberMapper.findActive(workspaceId, userId)
+        return memberMapper.findActive(workspaceId, userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "工作区不存在"));
-        memberRoleCache.put(workspaceId, userId, member.getRole());
-        return member;
     }
 
     /** 要求成员角色不低于 minimum，否则 403。 */

@@ -102,7 +102,7 @@ export async function revokeInvitation(workspaceId: number, invitationId: number
 }
 
 export async function acceptInvitation(token: string): Promise<Workspace> {
-  const response = await http.post<ApiEnvelope<Workspace>>(`/invitations/${token}/accept`)
+  const response = await http.post<ApiEnvelope<Workspace>>('/invitations/accept', { token })
   return response.data.data
 }
 

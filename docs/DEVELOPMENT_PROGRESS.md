@@ -3,6 +3,76 @@
 > 用途：逐日记录任务完成状态、测试证据与阻塞项，对应 `TeamFlow_42天逐日开发实施计划.md`。
 > 更新规则：每天收尾时追加/更新当日行；测试证据必须可复现；阻塞项写明影响与临时方案。
 
+## 审计整改阶段（2026-12-14 提前启动；计划窗口 2026-12-15 至 2027-01-29，进行中）
+
+> 依据：[PROJECT_FUNCTION_AUDIT.md](PROJECT_FUNCTION_AUDIT.md)
+> 计划：[PROJECT_REMEDIATION_PLAN.md](PROJECT_REMEDIATION_PLAN.md)
+> 状态：R01–R23、P2-19 与 G1/G2 已提前达成；P3 H01–H05 范围内整改（P3-01～P3-10、P3-12～P3-18）完成；P3-11 随 W6-1 按用户 2026-12-14 指示停止，W6 部署交付与 G3/G4 签收同步停止。
+> 以下历史记录不改写；本节按实际执行追加证据。2026-12-14 至 2026-12-15 的验证均为本机真实运行结果。
+
+| 日期/编号 | 计划任务 | 状态 | 完成内容 | 测试证据 | 遗留 |
+|---|---|---|---|---|---|
+| 2026-12-14（提前）/ R01 | P0-01 | 已完成 | `NotificationService.createFromEvent` 返回实际收件人；`OutboxPublisher` 只向实际收件人推送 | `NotificationServiceTest`、`OutboxPublisherTest`、真实容器 STOMP 移除成员用例 | — |
+| 2026-12-14 / R02–R03 | P1-01、P2-07 | 已完成 | 前端统一会话协调器与单飞刷新，HTTP/认证共用、失败清空并跳登录；刷新令牌族 advisory lock 与 5 秒重用宽限；修复 E2E 发现的初始公开路由误跳登录 | 前端 session/http/httpSession/stomp/router 测试；`RefreshTokenServiceTest`；`AuthWorkspaceIntegrationTest`；E2E 最终 15/15 | — |
+| 2026-12-14 / R04 | P1-02 | 已完成 | workspace store 增加 upsert/ensureLoaded；切换详情路由不丢上下文；新建/接受邀请后刷新 | `workspace.spec.ts`、`AuthWorkspaceIntegrationTest`、E2E | — |
+| 2026-12-14 / R05 | P1-03 | 已完成 | 项目生命周期行锁；任务写操作持父项目共享锁；任务详情/历史校验父项目；软删除子项 | 集成生命周期并发用例（含 `FOR UPDATE` 阻塞） | — |
+| 2026-12-14 / R06 | P1-04 | 已完成 | 移除默认 dev profile 与 JWT 默认密钥；prod 缺密钥/复用开发密钥启动失败；`ProductionSecurityGuard`；`.env.example`/README | 安全守卫单测、本机 `mvn verify` | — |
+| 2026-12-14 / R07 | P1-05、P1-06 | 已完成 | Nginx 精确 `/ws`、可信转发头；WebSocket origin 必填禁通配；登录/注册限流按 IP 与归一化账号双维度、可配置 | `AuthControllerValidationTest`、Redis 限流测试、部署文档/WSS 配置检查 | — |
+| 2026-12-14 / R08 | P2-01、P2-09 | 已完成 | 过期邀请过滤与创建前撤销；接受 API 改 JSON body token，前端链接改 fragment，旧路径移除 | `InvitationServiceTest`、集成邀请用例、E2E 邀请链接 | — |
+| 2026-12-14 / R09–R10 | P2-02 | 已完成 | Outbox 租约/V7 迁移、CAS 发布/重试、DEAD 状态、错误截断、事务后 STOMP 推送；死信查询/重放脚本 | `OutboxPublisherTest`、租约失效/重试集成用例 | — |
+| 2026-12-14 / R11 | P2-03、P2-04 | 已完成 | 同列重排使用 `TASK_REORDERED` 不生成通知；重排递增 version | 任务服务/集成回归 | — |
+| 2026-12-14 / R12 | P2-05、P2-12 | 已完成 | 移除成员清空负责人并递增 version、写审计/Outbox、V8 清理历史；文档/评论删除权限统一，VIEWER 历史作者 403 | 成员/任务/文档/评论单测及集成用例 | — |
+| 2026-12-14 / R13 | P2-11 | 已完成 | 工作区/成员行锁；转让与移除用数据库最新角色；owner_id 条件更新 | 并发转让/移除集成用例 | — |
+| 2026-12-14 / R14–R15 | P2-06、P2-08 | 已完成 | 授权直接读数据库（缓存不再作为授权事实）；Access Token 增加 sid 令牌族，登出/撤销/禁用/删除即时 401；WS 关闭；通知查询过滤活跃成员与未删工作区 | `WorkspaceAccessTest`、`JwtSessionValidator`、`StompAuthInterceptorTest`、容器集成 | — |
+| 2026-12-14 / R16 | P2-10 | 已完成 | 工作区 CRUD、成员、邀请、任务 old/new 审计；已删除工作区仅最后 OWNER 可查 | 审计服务/集成用例 | — |
+| 2026-12-14 / R17–R18 | P2-13、P2-17、P2-18 | 已完成 | 账号与安全页、会话撤销、审计页、工作区编辑；统一错误映射；文档 409 保留本地草稿 | 前端 errors/users/api 测试、E2E 账号/审计/冲突/关联断言 | — |
+| 2026-12-14 / R19 | P2-14、P2-15 | 已完成 | 搜索真实语料、计划/GIN 边界验证；列表/搜索仅投影 `LEFT(content_md, 1200)` | 中英文/数字/特殊字符搜索、EXPLAIN、摘要边界集成用例 | — |
+| 2026-12-14 / R20 | P2-16 | 已完成 | Redis 限流 Lua 原子窗口与 TTL 修复；Redis 不可用降级本机固定窗口 | `LocalRateLimiterTest`、Redis 真实容器测试、并发用例 | — |
+| 2026-12-14 / R21 | P2-19（后端/CI） | 已完成 | 新增 `ControllerContractTest`（10 个 MockMvc 用例，覆盖非认证 Controller 校验、分页、当前主体传递）；并发、事务回滚、CSRF 负例、WS 移除、缓存失效均有自动化证据；CI 加入容器测试跳过断言检查 | 单元 192、容器 40、默认 verify 232 tests / 0 skipped；CI 工作流已更新但未在本机实跑 | — |
+| 2026-12-14 / R22 | P2-19（前端/覆盖率） | 已完成 | E2E 扩展为核心闭环、文档、通知、权限与会话、冒烟、UX 6 个文件共 15 条；共享 cleanup fixture 用 try/finally 清理；补角色调整、401 刷新恢复、服务端撤销回登录、文档冲突、任务-文档实时关联、文档 UI 创建/检索、搜索/关联文档打开、文档中心实时刷新、归档项目只读、通知分页/实时刷新/失败提示、404/403、键盘看板与响应式；补恶意 Markdown 与安全头配置测试 | Vitest 57/57、E2E 15/15、lint/typecheck/build、逻辑层行覆盖率 80.0% | — |
+| 2026-12-14 / R23 | G2 | 提前达成 | 全量 `./mvnw -B verify` 232 tests / 0 skipped；P0/P1/P2 关闭证据、前后端校验、E2E、覆盖率报告已收口；G2 技术门槛提前通过 | 见下节 | W6/G3/G4/P3-11 按用户指示停止；P3 H05 后续已完成 |
+
+### 2026-12-14 验证证据
+
+- 后端单元 + 覆盖率：`./mvnw -B -Pcoverage clean verify`，192 tests / 0 failures / 0 skipped，BUILD SUCCESS；JaCoCo 行覆盖率 75.35%（1736/2304）。
+- 后端真实容器回归：`AuthWorkspaceIntegrationTest` 35、`RedisMemberRoleCacheTest` 2、`RateLimitServiceRedisTest` 3，共 40 tests / 0 failures / 0 errors / 0 skipped，Maven BUILD SUCCESS。
+- 后端默认构建：`./mvnw -B verify`（无 coverage profile，含真实 Docker/Testcontainers 用例），232 tests / 0 failures / 0 errors / 0 skipped，BUILD SUCCESS。
+- 前端：`npm run typecheck`、`npm run lint`、`npm run test:coverage`（57 tests，逻辑层行覆盖率 80.0%，门槛 70%）、`npm run build`、`npm run check:bundle` 均通过；新增恶意 Markdown 消毒、Nginx 安全头与分包预算校验。
+- E2E：Playwright 15/15 通过（核心闭环、文档 UI 创建/检索、文档中心实时刷新、搜索/关联文档打开、文档冲突、任务-文档实时关联、归档项目只读、通知分页/实时刷新/失败提示、404/403、键盘看板与响应式、角色管理/VIEWER/审计、服务端撤销会话、401 刷新恢复、登录页冒烟）；初跑发现未登录打开 `/register` 时被会话过期事件误跳 `/login`，已修复并复跑。
+- 新增 MockMvc：`AuthControllerValidationTest`（11）、`DocumentControllerRateLimitTest`（2）、`ControllerContractTest`（10）；新增 `ModuleBoundaryTest`（ArchUnit 2 条规则），其中并发、事务回滚、CSRF 负例、WS 移除、缓存失效的交叉证据见 [TESTING.md](TESTING.md) 14.1 节。
+- 环境说明：容器测试经 WSL `redis` 内 Docker + Testcontainers；E2E 复用了本机 Vite 5173，并使用当前代码构建的后端 jar（8080）。CI 的 no-skip/coverage 工作流变更尚未在 GitHub Actions 实跑。
+
+### 阶段门禁（2026-12-14 提前记录）
+
+| 门禁 | 结论 | 证据 |
+|---|---|---|
+| G1 关键技术门禁 | 提前达成 | P0-01、P1-01～P1-04 关闭；真实容器回归 40/40；默认构建 232 tests / 0 skipped；GitHub Actions 工作流已配置跳过断言检查（未在 GitHub 实跑） |
+| G2 W6 准入门禁 | 提前达成 | P0/P1/P2（P2-01～P2-19）全部关闭；真实 PG/Redis 集成 40 个用例 0 跳过；前端 57 个单测、15 个 E2E 与构建通过；无已知未关闭 P0/P1/P2 缺陷 |
+| G3 发布候选门禁 | 已停止 | 用户 2026-12-14 指示停止 W6 部署交付与 G3 签收；不纳入本次关闭条件 |
+| G4 最终完善门禁 | 已停止 | 用户 2026-12-14 指示停止 G4 签收；不纳入本次关闭条件 |
+
+## P3 交付后完善（H01–H05，2026-12-14～15 提前实施）
+
+| 日期/编号 | 问题 | 状态 | 完成内容 | 测试证据 | 遗留 |
+|---|---|---|---|---|---|
+| 2026-12-14 / H01 | P3-01 | 已完成 | 五种通知类型均有生产者：邀请接受通知 OWNER 与邀请创建人、角色变更通知受影响成员；评论通知移除 `excerpt` 与正文；V9 清理历史通知/待投递 Outbox 摘录；新增 DB CHECK 枚举契约校验 | `InvitationServiceTest`、`MemberServiceTest`、`CommentServiceTest`、`OutboxPublisherTest`；集成邀请/角色通知、评论摘要断言、枚举 CHECK 断言 | — |
+| 2026-12-14 / H01 | P3-02 | 已完成 | 审计 changes 改为 action 级白名单；未知 action 丢弃字段；递归 Map/Iterable/数组/POJO；新增敏感 key 变体与值模式脱敏，限制深度/集合/字符串长度 | `AuditServiceTest`（7） | — |
+| 2026-12-14 / H01 | P3-04 | 已完成 | 任务/项目/评论/文档删除以条件 UPDATE 影响行数判断，0 行返回 404；并发双删只一次成功；通知生成前复核任务/评论活跃，删除后的待投递事件不生成通知 | Service 单测、`NotificationServiceTest`（5）、集成并发双删与失效事件用例 | — |
+| 2026-12-14 / H01 | P3-05 | 已完成 | 归档项目禁止关联/解除任务-文档和删除评论（409）；恢复 ACTIVE 后可写；前端隐藏编辑/评论输入/关联/解除等写入口，保留任务清理删除 | `DocumentServiceTest`（11）、`CommentServiceTest`（9）、集成归档/恢复用例、E2E 归档项目只读 | — |
+| 2026-12-14 / H02 | P3-03 | 已完成 | 任务列表自定义排序追加 `id ASC`；priority/status 改用 CASE 业务 rank，避免字符串字典序与分页漂移 | `TaskServiceTest`（15）、集成 `taskSortUsesBusinessOrderAndStableIdWithPagination` | — |
+| 2026-12-14 / H02 | P3-06 | 已完成 | V11 增加 `(workspace_id, document_id)` 反向索引；link/unlink 仅在真实插入/删除时写审计与 `TASK_DOCUMENT_LINKED`/`UNLINKED` 事件；软删关联保留但过滤，提供运维孤儿报表 | `DocumentServiceTest`（12）、集成 `taskDocumentLinkEventsAreBroadcastAndAuditOnlyOnRealChanges`、集成索引计划、E2E 任务-文档实时关联、`deploy/scripts/task-document-orphan-report.sql` | — |
+| 2026-12-14 / H02 | P3-07 | 已完成 | V11 用户时间/未读部分索引；前端通知分页 30 条+加载更多、抽屉打开时收到推送重新加载、已读/加载失败提示；未读计数以服务端为准 | 通知 store 单测（4）、集成 `associationAndNotificationQueriesUseExpectedIndexes`、E2E 通知分页/实时刷新/失败提示 | — |
+| 2026-12-14 / H02 | P3-08 | 已完成 | 项目 owner 固定等于 creator；V10 回填历史数据并加 `owner_id NOT NULL`、用户外键与 `owner_id = created_by` 约束；前端类型收紧为非空；工作区转让不改项目 owner | 集成数据库约束断言（owner 值、非法 owner 更新拒绝、迁移数 11）、API/技术设计/ADR/ER 更新 | — |
+| 2026-12-14 / H02 | P3-09 | 已完成 | 明确项目缓存未实现、不纳入 MVP；技术设计第 11 节改为实际 Redis Key，移除项目缓存/rbac/presence 建议清单并标注未来评审条件 | 文档对照；无项目缓存实现，不把缓存配置算作功能 | — |
+| 2026-12-14 / H03 | P3-12 | 已完成 | 新增 UTF-8 字节长度 Bean Validation；注册/登录密码超过 72 字节在控制器前返回 400，服务层同样拦截，避免 BCrypt 异常落 500；注册维持 8–64 字符与字母数字规则 | `AuthControllerValidationTest`（11）、`AuthServiceTest`（8）、集成 `passwordOverBcryptByteLimitReturns400WithoutInternalDetails` | — |
+| 2026-12-14 / H03 | P3-13 | 已完成 | 统一转让契约：只接受 `userId`，原 OWNER 固定降为 ADMIN，目标固定升为 OWNER；非成员 404、自我转让 409；API/技术设计/ADR 同步 | `WorkspaceServiceTest`、集成 `ownershipTransferUsesFixedAdminDemotionAndHiddenNonMember` | — |
+| 2026-12-14 / H03 | P3-15 | 已完成 | 引入 ArchUnit 1.3.0；`ModuleBoundaryTest` 禁止 Controller 访问 Mapper，并用显式清单冻结 20 条存量跨模块 Mapper 只读依赖，只允许减少不允许新增 | `ModuleBoundaryTest`（2 条规则）通过；技术设计/ADR 记录边界策略 | — |
+| 2026-12-14 / H03 | P3-16 | 已完成 | Markdown 渲染抽为 `renderMarkdown`（marked + DOMPurify）并禁止危险标签/属性；文档页统一走该入口；Nginx 增加 CSP、X-Content-Type-Options、X-Frame-Options；补恶意输入与安全头测试 | `markdown.spec.ts`（2）、`securityHeaders.spec.ts`（1）；前端 57/57 通过；`docs/DEPLOYMENT.md`/ADR 同步 | — |
+| 2026-12-15 / H04 | P3-10 | 已完成 | 文档与实现对齐：任务历史 API 对已删资源返回 404、内存 Presence 改为未实现、CSP 放宽项按实际记录、API 补齐任务-文档查询路由与响应说明、README 测试命令、测试计数、登出认证/幂等契约、历史阻塞项与 k6 结果待复核说明 | 文档对照；`logoutRevokesRefreshToken` 验证有效 Bearer+CSRF 登出与令牌族失效；无实现功能漂移残留 | — |
+| 2026-12-15 / H04 | P3-14 | 已完成 | 新增 404/403 页面与路由；未知路由不再回首页；项目/工作区/审计页区分 403/404 与可重试错误；搜索和任务关联文档标题可点击打开文档；文档中心消费文档事件并保留本地草稿；看板补 dragend、键盘 Alt+←/→ 移动、ARIA 与响应式横向滚动 | E2E 15/15（含文档/关联打开、文档中心实时刷新、404/403、UX 键盘与 375/768/1440 宽度）；`npm run typecheck/lint/build` | — |
+| 2026-12-15 / H04 | P3-17 | 已完成 | Vite/Rolldown 分包：Element Plus、Vue/Pinia/Router、Markdown vendor chunk；入口 1,117.51 kB 降至 96.31 kB；Element Plus 989.48 kB 作为显式 vendor 预算；新增 `check:bundle` 预算脚本与技术设计 13.2 | `npm run build` 无未知大包告警；`npm run check:bundle` 通过；入口/非 vendor 单 chunk 预算 150 kB、Element Plus 预算 1,000 kB | Element Plus 仍为全量引入，树摇优化列为后续技术债 |
+| 2026-12-15 / H05 | P3-18 | 已完成 | 隔离环境重跑 5 分钟 20 VU k6：独立 PG 5433 / Redis 6380 / 后端 8081，10k 任务+10k 文档；0/5,904 请求失败、检查 100%、P95 62.66ms、退出码 0；解决 k6 summary-export Rate 阈值误报（规范化脚本+原始标记留痕）；E2E 连续两次 15/15、活跃 E2E 工作区残留为 0 | `perf/k6/result.json`（阈值重算 true）、`result-h05-raw.json`、`h05-run.txt`、`h05-meta.json`、`h05-query-plan.sql`、`result-legacy-2026-12-14.json`；两次 Playwright 运行 15/15 后开发库 E2E 活跃工作区 0 | 基准为单机/5 分钟，不是 SLA；Element Plus vendor 仍为后续优化 |
+
 ## 第一周（2026-12-14 至 2026-12-20）
 
 | 日期 | 计划任务 | 状态 | 完成内容 | 测试证据 | 遗留 |
@@ -161,6 +231,8 @@
 | Day 34 | Playwright E2E | 完成 | 注册/邀请/项目/任务/真实拖拽实时同步/评论通知/文档检索/VIEWER/审计闭环 | Chromium 本地 2/2 通过；CI 新增 e2e job | 本地依赖 dev 数据库 |
 | Day 35 | 性能基线 | 完成 | 10k 任务/10k 文档种子、k6 20 VU 5 分钟混合场景、EXPLAIN | P95 82.84 ms、失败率 0% | 单实例，未采集 CPU/内存 |
 
+> P3-18 已在 H05 完成隔离复核：Day 35 的旧性能数字保留在历史记录和 `perf/k6/result-legacy-2026-12-14.json` 中，当前规范结果见 `docs/PERF_BASELINE.md` 与 `perf/k6/result.json`。
+
 ### 第五周门禁（已达成）
 
 - 已达成：数据库/安全/并发/实时/前端自动化测试全部通过；无未解决高危权限或一致性问题。
@@ -179,11 +251,13 @@
 | P2 | 前端单测缺少更新/迁移载荷覆盖 | 新增任务更新/移动与文档版本载荷测试，单测增至 21 |
 | P2 | STOMP 未覆盖移除成员关闭会话与敏感字段 | 新增成员移除后 1008 关闭断言、事件 payload 敏感词检查、订阅后短等待 |
 
-| 项 | 影响 | 临时方案 |
+### 已解决的历史阻塞项（2026-12-14）
+
+| 项 | 当时影响 | 现状 |
 |---|---|---|
-| Windows 未安装 Docker | Testcontainers 集成测试无法执行 | 使用本地 PostgreSQL 17 容器（WSL）做端到端验证 |
-| Playwright 浏览器未安装 | 前端 E2E 未运行 | 依赖 Vitest + 接口端到端 |
-| 端到端脚本未入库 | CI 不覆盖接口契约 | 计划随 Day 09 一并提交 `scripts/` 或转为 MockMvc |
+| Windows 未安装 Docker | Testcontainers 集成测试无法执行 | 已解决：WSL Docker + Testcontainers 真实 PostgreSQL/Redis，40 个容器用例全部执行 |
+| Playwright 浏览器未安装 | 前端 E2E 未运行 | 已解决：本机 `D:\TestTools\playwright-browsers`，E2E 已纳入常规验证 |
+| 端到端脚本未入库 | CI 不覆盖接口契约 | 已解决：`teamflow-web/e2e/` 已入库并持续扩充，当前 15 条 E2E |
 
 ## 每日记录模板
 

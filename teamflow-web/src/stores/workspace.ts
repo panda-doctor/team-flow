@@ -40,9 +40,19 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     persist()
   }
 
-  /** 页面直接进入时先确保工作区列表已加载，再选中目标工作区，避免角色上下文缺失。 */
+  /** 创建/接受邀请后直接更新本地列表，避免必须刷新整页才能获得角色上下文。 */
+  function upsert(workspace: Workspace): void {
+    const index = workspaces.value.findIndex((item) => item.id === workspace.id)
+    if (index >= 0) {
+      workspaces.value.splice(index, 1, workspace)
+    } else {
+      workspaces.value.push(workspace)
+    }
+  }
+
+  /** 页面直接进入时先确保目标工作区在列表中，再选中它，避免角色上下文缺失。 */
   async function ensureLoaded(workspaceId: number): Promise<void> {
-    if (workspaces.value.length === 0) {
+    if (!workspaces.value.some((item) => item.id === workspaceId)) {
       await load()
     }
     select(workspaceId)
@@ -62,5 +72,5 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     localStorage.setItem(STORAGE_KEY, String(currentId.value))
   }
 
-  return { workspaces, currentId, current, canManageCurrent, loading, load, select, ensureLoaded, clear }
+  return { workspaces, currentId, current, canManageCurrent, loading, load, select, upsert, ensureLoaded, clear }
 })

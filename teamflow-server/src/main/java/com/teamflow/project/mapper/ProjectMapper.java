@@ -15,6 +15,12 @@ public interface ProjectMapper {
 
     Optional<ProjectEntity> findActive(@Param("workspaceId") Long workspaceId, @Param("id") Long id);
 
+    /** 任务写入使用共享行锁，与项目删除/归档的排他锁形成生命周期边界。 */
+    Optional<ProjectEntity> findActiveForShare(@Param("workspaceId") Long workspaceId, @Param("id") Long id);
+
+    /** 项目更新/删除使用排他行锁，与任务写入共享锁形成生命周期边界。 */
+    Optional<ProjectEntity> findActiveForUpdate(@Param("workspaceId") Long workspaceId, @Param("id") Long id);
+
     List<ProjectEntity> findPage(@Param("workspaceId") Long workspaceId,
                                  @Param("status") String status,
                                  @Param("orderBy") String orderBy,

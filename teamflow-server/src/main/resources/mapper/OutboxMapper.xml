@@ -17,6 +17,8 @@
         <result property="nextAttemptAt" column="next_attempt_at"/>
         <result property="publishedAt" column="published_at"/>
         <result property="createdAt" column="created_at"/>
+        <result property="leaseToken" column="lease_token"/>
+        <result property="lastError" column="last_error"/>
     </resultMap>
 
     <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
@@ -28,7 +30,7 @@
     <!-- 领取 = 把 next_attempt_at 推进为租约时间；事务提交后锁释放，worker 崩溃则租约到期重试 -->
     <select id="claimBatch" resultMap="outboxMap" flushCache="true" useCache="false">
         UPDATE outbox_events
-        SET next_attempt_at = #{leaseUntil}
+        SET next_attempt_at = #{leaseUntil}, lease_token = #{leaseToken}
         WHERE id IN (
             SELECT id FROM outbox_events
             WHERE status = 'PENDING' AND next_attempt_at &lt;= #{now}
@@ -37,17 +39,19 @@
             FOR UPDATE SKIP LOCKED
         )
         RETURNING id, event_id, workspace_id, event_type, aggregate_id, payload, status,
-                  retry_count, next_attempt_at, published_at, created_at
+                  retry_count, next_attempt_at, published_at, created_at, lease_token, last_error
     </select>
 
     <update id="markPublished">
-        UPDATE outbox_events SET status = 'PUBLISHED', published_at = #{publishedAt}
-        WHERE id = #{id}
+        UPDATE outbox_events
+        SET status = 'PUBLISHED', published_at = #{publishedAt}, lease_token = NULL, last_error = NULL
+        WHERE id = #{id} AND status = 'PENDING' AND lease_token = #{leaseToken}
     </update>
 
     <update id="markRetry">
         UPDATE outbox_events
-        SET status = #{status}, retry_count = #{retryCount}, next_attempt_at = #{nextAttemptAt}
-        WHERE id = #{id}
+        SET status = #{status}, retry_count = #{retryCount}, next_attempt_at = #{nextAttemptAt},
+            lease_token = NULL, last_error = #{lastError}
+        WHERE id = #{id} AND status = 'PENDING' AND lease_token = #{leaseToken}
     </update>
 </mapper>

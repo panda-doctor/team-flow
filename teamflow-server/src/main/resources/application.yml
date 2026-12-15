@@ -5,8 +5,6 @@ server:
 spring:
   application:
     name: teamflow-server
-  profiles:
-    default: dev
   # 本地默认连接 WSL 中的 PostgreSQL；生产通过 DB_* 环境变量覆盖
   datasource:
     # 默认 127.0.0.1：Windows + WSL mirrored 网络下 localhost 可能先解析到 ::1 导致连接被拒
@@ -65,8 +63,7 @@ app:
     trust-inbound-header: ${TRACE_TRUST_INBOUND:false}
   jwt:
     issuer: teamflow
-    # 至少 32 字节；生产环境必须通过 JWT_SECRET 注入
-    secret: ${JWT_SECRET:dev-only-teamflow-jwt-secret-change-me-32bytes}
+    # 不提供默认密钥：dev 由 application-dev.yml 提供本机密钥，prod 必须通过 JWT_SECRET 注入
     access-ttl: ${JWT_ACCESS_TTL:15m}
     refresh-ttl: ${JWT_REFRESH_TTL:7d}
   cookie:
@@ -81,6 +78,9 @@ app:
     # 成员角色缓存 TTL；变更/移除/转让会主动失效
     member-ttl: ${CACHE_MEMBER_TTL:60s}
   rate-limit:
+    auth-register-per-minute: ${RATE_LIMIT_AUTH_REGISTER_PER_MINUTE:5}
+    auth-login-per-minute: ${RATE_LIMIT_AUTH_LOGIN_PER_MINUTE:10}
+    auth-refresh-per-minute: ${RATE_LIMIT_AUTH_REFRESH_PER_MINUTE:30}
     search-per-minute: ${RATE_LIMIT_SEARCH_PER_MINUTE:60}
 
 logging:

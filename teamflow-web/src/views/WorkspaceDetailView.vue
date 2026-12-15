@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 工作区详情：成员管理（改角色/移除/转让）与邀请管理，按钮显隐只影响体验，权限仍由后端判定。
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
@@ -17,11 +17,13 @@ import {
   removeMember,
   revokeInvitation,
   transferOwnership,
+  updateWorkspace,
   type Invitation,
   type Member,
   type Workspace,
   type WorkspaceRole,
 } from '@/api/workspaces'
+import { apiErrorMessage, toApiError } from '@/api/errors'
 
 const route = useRoute()
 const router = useRouter()
@@ -30,6 +32,7 @@ const workspaceStore = useWorkspaceStore()
 
 const workspaceId = computed(() => Number(route.params.workspaceId))
 const workspace = ref<Workspace | null>(null)
+const loadError = ref<string | null>(null)
 const members = ref<Member[]>([])
 const invitations = ref<Invitation[]>([])
 const loading = ref(false)
@@ -37,6 +40,9 @@ const inviteVisible = ref(false)
 const inviting = ref(false)
 const inviteForm = reactive<{ email: string; role: WorkspaceRole }>({ email: '', role: 'MEMBER' })
 const inviteLink = ref('')
+const editVisible = ref(false)
+const editSaving = ref(false)
+const editForm = reactive({ name: '', description: '' })
 
 const manageable = computed(() => canManage(workspace.value?.role))
 const owner = computed(() => isOwner(workspace.value?.role))
@@ -56,19 +62,27 @@ function canEditMember(member: Member): boolean {
 
 async function load(): Promise<void> {
   loading.value = true
+  loadError.value = null
   try {
-    workspace.value = await getWorkspace(workspaceId.value)
-    workspaceStore.select(workspaceId.value)
-    if (workspaceStore.workspaces.length === 0) {
-      await workspaceStore.load()
+    const id = workspaceId.value
+    const current = await getWorkspace(id)
+    await workspaceStore.ensureLoaded(id)
+    workspaceStore.upsert(current)
+    workspace.value = current
+    members.value = await listMembers(id)
+    if (canManage(current.role)) {
+      invitations.value = await listInvitations(id)
     }
-    members.value = await listMembers(workspaceId.value)
-    if (canManage(workspace.value.role)) {
-      invitations.value = await listInvitations(workspaceId.value)
+  } catch (error) {
+    const status = toApiError(error).status
+    if (status === 404) {
+      await router.replace({ name: 'not-found', query: { message: '工作区不存在或已不可见。' } })
+    } else if (status === 403) {
+      await router.replace({ name: 'forbidden', query: { message: '你没有权限查看该工作区。' } })
+    } else {
+      loadError.value = apiErrorMessage(error, '工作区加载失败，请稍后重试')
+      ElMessage.error(loadError.value)
     }
-  } catch {
-    ElMessage.error('工作区不存在或你没有访问权限')
-    await router.replace({ name: 'workspaces' })
   } finally {
     loading.value = false
   }
@@ -79,8 +93,8 @@ async function onRoleChange(member: Member, role: WorkspaceRole): Promise<void> 
     const updated = await changeMemberRole(workspaceId.value, member.userId, role)
     member.role = updated.role
     ElMessage.success('角色已更新')
-  } catch {
-    ElMessage.error('角色更新失败')
+  } catch (error) {
+    ElMessage.error(apiErrorMessage(error, '角色更新失败'))
     await load()
   }
 }
@@ -95,8 +109,8 @@ async function onRemove(member: Member): Promise<void> {
     await removeMember(workspaceId.value, member.userId)
     ElMessage.success('成员已移除')
     await load()
-  } catch {
-    ElMessage.error('移除成员失败')
+  } catch (error) {
+    ElMessage.error(apiErrorMessage(error, '移除成员失败'))
   }
 }
 
@@ -114,8 +128,8 @@ async function onTransfer(member: Member): Promise<void> {
     workspace.value = await transferOwnership(workspaceId.value, member.userId)
     ElMessage.success('所有权已转让')
     await load()
-  } catch {
-    ElMessage.error('转让失败')
+  } catch (error) {
+    ElMessage.error(apiErrorMessage(error, '转让失败'))
   }
 }
 
@@ -130,12 +144,12 @@ async function onInvite(): Promise<void> {
       email: inviteForm.email.trim(),
       role: inviteForm.role,
     })
-    inviteLink.value = `${window.location.origin}/invitations/${created.token}/accept`
+    inviteLink.value = `${window.location.origin}/invitations/accept#token=${encodeURIComponent(created.token)}`
     inviteForm.email = ''
     ElMessage.success('邀请已创建，复制链接发送给对方')
     invitations.value = await listInvitations(workspaceId.value)
-  } catch {
-    ElMessage.error('创建邀请失败，可能已邀请过或该用户已是成员')
+  } catch (error) {
+    ElMessage.error(apiErrorMessage(error, '创建邀请失败，可能已邀请过或该用户已是成员'))
   } finally {
     inviting.value = false
   }
@@ -155,8 +169,8 @@ async function onRevoke(invitation: Invitation): Promise<void> {
     await revokeInvitation(workspaceId.value, invitation.id)
     invitations.value = await listInvitations(workspaceId.value)
     ElMessage.success('邀请已撤销')
-  } catch {
-    ElMessage.error('撤销失败')
+  } catch (error) {
+    ElMessage.error(apiErrorMessage(error, '撤销失败'))
   }
 }
 
@@ -170,12 +184,46 @@ async function onDelete(): Promise<void> {
     await deleteWorkspace(workspaceId.value)
     ElMessage.success('工作区已删除')
     await router.replace({ name: 'workspaces' })
-  } catch {
-    ElMessage.error('删除失败')
+  } catch (error) {
+    ElMessage.error(apiErrorMessage(error, '删除失败'))
   }
 }
 
-onMounted(load)
+function openEditDialog(): void {
+  editForm.name = workspace.value?.name ?? ''
+  editForm.description = workspace.value?.description ?? ''
+  editVisible.value = true
+}
+
+async function saveWorkspace(): Promise<void> {
+  if (!editForm.name.trim()) {
+    ElMessage.warning('请输入工作区名称')
+    return
+  }
+  editSaving.value = true
+  try {
+    const updated = await updateWorkspace(workspaceId.value, {
+      name: editForm.name.trim(),
+      description: editForm.description || undefined,
+    })
+    workspace.value = updated
+    workspaceStore.upsert(updated)
+    editVisible.value = false
+    ElMessage.success('工作区资料已更新')
+  } catch (error) {
+    ElMessage.error(apiErrorMessage(error, '更新工作区失败'))
+  } finally {
+    editSaving.value = false
+  }
+}
+
+watch(workspaceId, () => {
+  workspace.value = null
+  members.value = []
+  invitations.value = []
+  inviteLink.value = ''
+  void load()
+}, { immediate: true })
 </script>
 
 <template>
@@ -192,10 +240,16 @@ onMounted(load)
         <el-button @click="router.push({ name: 'projects', params: { workspaceId: workspaceId } })">项目</el-button>
         <el-button @click="router.push({ name: 'documents', params: { workspaceId: workspaceId } })">文档</el-button>
         <el-button @click="router.push({ name: 'search', params: { workspaceId: workspaceId } })">检索</el-button>
+        <el-button v-if="manageable" @click="router.push({ name: 'audit', params: { workspaceId } })">
+          审计日志
+        </el-button>
+        <el-button v-if="manageable" @click="openEditDialog">编辑资料</el-button>
         <el-button v-if="manageable" type="primary" @click="inviteVisible = true">邀请成员</el-button>
         <el-button v-if="owner" type="danger" plain @click="onDelete">删除工作区</el-button>
       </div>
     </div>
+
+    <el-alert v-if="loadError" type="error" :closable="false" :title="loadError" />
 
     <el-card shadow="never">
       <template #header>成员（{{ members.length }}）</template>
@@ -267,6 +321,21 @@ onMounted(load)
         <el-button type="primary" :loading="inviting" @click="onInvite">生成邀请</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog v-model="editVisible" title="编辑工作区" width="440px">
+      <el-form label-position="top">
+        <el-form-item label="名称">
+          <el-input v-model="editForm.name" maxlength="120" placeholder="工作区名称" />
+        </el-form-item>
+        <el-form-item label="描述">
+          <el-input v-model="editForm.description" type="textarea" :rows="3" maxlength="500" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="editVisible = false">取消</el-button>
+        <el-button type="primary" :loading="editSaving" @click="saveWorkspace">保存</el-button>
+      </template>
+    </el-dialog>
   </section>
 </template>
 
@@ -286,6 +355,7 @@ onMounted(load)
 
 .actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 

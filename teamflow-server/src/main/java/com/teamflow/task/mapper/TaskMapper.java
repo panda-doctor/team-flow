@@ -53,6 +53,10 @@ public interface TaskMapper {
 
     int updatePosition(@Param("workspaceId") Long workspaceId, @Param("id") Long id, @Param("position") long position);
 
+    /** 成员被移除时清空其活跃任务负责人，递增 version 并返回受影响任务供审计/Outbox 使用。 */
+    List<TaskEntity> clearAssignee(@Param("workspaceId") Long workspaceId,
+                                  @Param("assigneeId") Long assigneeId);
+
     List<ColumnTask> findColumn(@Param("workspaceId") Long workspaceId,
                                 @Param("projectId") Long projectId,
                                 @Param("status") String status,

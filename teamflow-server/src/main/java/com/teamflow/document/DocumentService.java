@@ -12,8 +12,11 @@ import com.teamflow.document.dto.UpdateDocumentRequest;
 import com.teamflow.document.entity.DocumentEntity;
 import com.teamflow.document.mapper.DocumentMapper;
 import com.teamflow.domain.enums.WorkspaceRole;
+import com.teamflow.project.entity.ProjectEntity;
+import com.teamflow.project.mapper.ProjectMapper;
 import com.teamflow.member.entity.WorkspaceMemberEntity;
 import com.teamflow.outbox.OutboxService;
+import com.teamflow.task.entity.TaskEntity;
 import com.teamflow.task.mapper.TaskMapper;
 import com.teamflow.workspace.security.WorkspaceAccess;
 import org.springframework.stereotype.Service;
@@ -24,7 +27,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 文档模块入口：成员可读、MEMBER 及以上可写；删除限作者本人或 MANAGER 及以上。
+ * 文档模块入口：成员可读、MEMBER 及以上可写；删除同样要求 MEMBER 及以上，且限作者本人或 MANAGER 及以上。
  * 文档写操作与审计/Outbox 事件在同一事务提交。
  */
 @Service
@@ -35,14 +38,16 @@ public class DocumentService {
     private final WorkspaceAccess access;
     private final AuditService auditService;
     private final OutboxService outboxService;
+    private final ProjectMapper projectMapper;
 
     public DocumentService(DocumentMapper documentMapper, TaskMapper taskMapper, WorkspaceAccess access,
-                           AuditService auditService, OutboxService outboxService) {
+                           AuditService auditService, OutboxService outboxService, ProjectMapper projectMapper) {
         this.documentMapper = documentMapper;
         this.taskMapper = taskMapper;
         this.access = access;
         this.auditService = auditService;
         this.outboxService = outboxService;
+        this.projectMapper = projectMapper;
     }
 
     public PageResponse<DocumentSummaryDto> list(Long workspaceId, Long userId, PageQuery page) {
@@ -101,13 +106,15 @@ public class DocumentService {
 
     @Transactional
     public void delete(Long workspaceId, Long documentId, Long userId) {
-        WorkspaceMemberEntity member = access.requireMember(workspaceId, userId);
+        WorkspaceMemberEntity member = access.requireAtLeast(workspaceId, userId, WorkspaceRole.MEMBER);
         DocumentEntity document = requireDocument(workspaceId, documentId);
         boolean author = document.getCreatedBy().equals(userId);
         if (!author && !WorkspaceAccess.isAtLeast(member.getRole(), WorkspaceRole.MANAGER)) {
             throw new BusinessException(ErrorCode.FORBIDDEN, "只有作者或 MANAGER 及以上可以删除文档");
         }
-        documentMapper.softDelete(workspaceId, documentId);
+        if (documentMapper.softDelete(workspaceId, documentId) == 0) {
+            throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "文档不存在或已删除");
+        }
         auditService.record(workspaceId, userId, "DOCUMENT_DELETED", "DOCUMENT", documentId,
                 Map.of("title", document.getTitle()));
         outboxService.append("DOCUMENT_DELETED", workspaceId, "DOCUMENT", documentId, userId, List.of(),
@@ -131,21 +138,29 @@ public class DocumentService {
     @Transactional
     public void link(Long workspaceId, Long taskId, Long documentId, Long userId) {
         access.requireAtLeast(workspaceId, userId, WorkspaceRole.MEMBER);
-        requireTask(workspaceId, taskId);
+        TaskEntity task = requireTask(workspaceId, taskId);
         requireDocument(workspaceId, documentId);
-        documentMapper.linkTaskDocument(workspaceId, taskId, documentId);
-        auditService.record(workspaceId, userId, "TASK_DOCUMENT_LINKED", "TASK", taskId,
-                Map.of("documentId", documentId));
+        requireActiveProjectForTask(workspaceId, task);
+        if (documentMapper.linkTaskDocument(workspaceId, taskId, documentId) > 0) {
+            auditService.record(workspaceId, userId, "TASK_DOCUMENT_LINKED", "TASK", taskId,
+                    Map.of("documentId", documentId));
+            outboxService.append("TASK_DOCUMENT_LINKED", workspaceId, "DOCUMENT", documentId, userId,
+                    List.of(), Map.of("taskId", taskId, "documentId", documentId));
+        }
     }
 
     @Transactional
     public void unlink(Long workspaceId, Long taskId, Long documentId, Long userId) {
         access.requireAtLeast(workspaceId, userId, WorkspaceRole.MEMBER);
-        requireTask(workspaceId, taskId);
+        TaskEntity task = requireTask(workspaceId, taskId);
         requireDocument(workspaceId, documentId);
-        documentMapper.unlinkTaskDocument(workspaceId, taskId, documentId);
-        auditService.record(workspaceId, userId, "TASK_DOCUMENT_UNLINKED", "TASK", taskId,
-                Map.of("documentId", documentId));
+        requireActiveProjectForTask(workspaceId, task);
+        if (documentMapper.unlinkTaskDocument(workspaceId, taskId, documentId) > 0) {
+            auditService.record(workspaceId, userId, "TASK_DOCUMENT_UNLINKED", "TASK", taskId,
+                    Map.of("documentId", documentId));
+            outboxService.append("TASK_DOCUMENT_UNLINKED", workspaceId, "DOCUMENT", documentId, userId,
+                    List.of(), Map.of("taskId", taskId, "documentId", documentId));
+        }
     }
 
     private DocumentEntity requireDocument(Long workspaceId, Long documentId) {
@@ -153,8 +168,16 @@ public class DocumentService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "文档不存在"));
     }
 
-    private void requireTask(Long workspaceId, Long taskId) {
-        taskMapper.findActive(workspaceId, taskId)
+    private TaskEntity requireTask(Long workspaceId, Long taskId) {
+        return taskMapper.findActive(workspaceId, taskId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "任务不存在"));
+    }
+
+    private void requireActiveProjectForTask(Long workspaceId, TaskEntity task) {
+        ProjectEntity project = projectMapper.findActive(workspaceId, task.getProjectId())
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "项目不存在"));
+        if ("ARCHIVED".equals(project.getStatus())) {
+            throw new BusinessException(ErrorCode.BUSINESS_CONFLICT, "项目已归档，不能修改任务文档关联");
+        }
     }
 }

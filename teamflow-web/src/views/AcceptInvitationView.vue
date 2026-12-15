@@ -4,20 +4,37 @@ import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { acceptInvitation, type Workspace } from '@/api/workspaces'
+import { useWorkspaceStore } from '@/stores/workspace'
+import { apiErrorMessage } from '@/api/errors'
 
 const route = useRoute()
 const router = useRouter()
+const workspaceStore = useWorkspaceStore()
+const invitationToken = new URLSearchParams(route.hash.replace(/^#/, '')).get('token') ?? ''
 
 const loading = ref(true)
 const workspace = ref<Workspace | null>(null)
 const error = ref<string | null>(null)
 
 onMounted(async () => {
+  if (!invitationToken) {
+    error.value = '邀请链接缺少 Token'
+    loading.value = false
+    return
+  }
   try {
-    workspace.value = await acceptInvitation(String(route.params.token))
+    const joined = await acceptInvitation(invitationToken)
+    workspace.value = joined
+    workspaceStore.upsert(joined)
+    try {
+      await workspaceStore.load()
+    } catch {
+      // 接受邀请已成功；列表刷新失败时仍用 upsert 的当前工作区继续。
+    }
+    workspaceStore.select(joined.id)
     ElMessage.success('已加入工作区')
-  } catch {
-    error.value = '邀请无效、已过期，或与当前登录邮箱不匹配'
+  } catch (cause) {
+    error.value = apiErrorMessage(cause, '邀请无效、已过期，或与当前登录邮箱不匹配')
   } finally {
     loading.value = false
   }

@@ -31,6 +31,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -46,8 +47,10 @@ public class TaskService {
             "createdAt", "created_at",
             "updatedAt", "updated_at",
             "dueDate", "due_date",
-            "priority", "priority",
-            "status", "status");
+            "priority", "CASE priority WHEN 'LOW' THEN 1 WHEN 'MEDIUM' THEN 2 "
+                    + "WHEN 'HIGH' THEN 3 WHEN 'URGENT' THEN 4 ELSE 5 END",
+            "status", "CASE status WHEN 'TODO' THEN 1 WHEN 'IN_PROGRESS' THEN 2 "
+                    + "WHEN 'BLOCKED' THEN 3 WHEN 'DONE' THEN 4 WHEN 'CANCELLED' THEN 5 ELSE 6 END");
 
     private final TaskMapper taskMapper;
     private final TaskHistoryMapper historyMapper;
@@ -73,7 +76,7 @@ public class TaskService {
                                       TaskStatus status, TaskPriority priority, Long assigneeId) {
         access.requireMember(workspaceId, userId);
         requireProject(workspaceId, projectId);
-        String orderBy = SortWhitelist.resolve(page.sort(), SORTABLE, "position ASC, id ASC");
+        String orderBy = SortWhitelist.resolve(page.sort(), SORTABLE, "position ASC", "id");
         String statusValue = status == null ? null : status.name();
         String priorityValue = priority == null ? null : priority.name();
         long total = taskMapper.count(workspaceId, projectId, statusValue, priorityValue, assigneeId);
@@ -86,13 +89,15 @@ public class TaskService {
 
     public TaskDto get(Long workspaceId, Long taskId, Long userId) {
         access.requireMember(workspaceId, userId);
-        return TaskDto.from(requireTask(workspaceId, taskId));
+        TaskEntity task = requireTask(workspaceId, taskId);
+        requireProject(workspaceId, task.getProjectId());
+        return TaskDto.from(task);
     }
 
     @Transactional
     public TaskDto create(Long workspaceId, Long projectId, Long userId, CreateTaskRequest request) {
         access.requireAtLeast(workspaceId, userId, WorkspaceRole.MEMBER);
-        ProjectEntity project = requireProject(workspaceId, projectId);
+        ProjectEntity project = requireProjectForShare(workspaceId, projectId);
         requireActiveProject(project);
         requireAssignee(workspaceId, request.assigneeId());
 
@@ -125,7 +130,7 @@ public class TaskService {
     public TaskDto update(Long workspaceId, Long taskId, Long userId, UpdateTaskRequest request) {
         access.requireAtLeast(workspaceId, userId, WorkspaceRole.MEMBER);
         TaskEntity task = requireTask(workspaceId, taskId);
-        requireActiveProject(requireProject(workspaceId, task.getProjectId()));
+        requireActiveProject(requireProjectForShare(workspaceId, task.getProjectId()));
         requireAssignee(workspaceId, request.assigneeId());
 
         int rows = taskMapper.updateFields(workspaceId, taskId, request.version(), request.title().trim(),
@@ -135,9 +140,13 @@ public class TaskService {
         if (rows == 0) {
             throwVersionConflictOrNotFound(workspaceId, taskId);
         }
-        auditService.record(workspaceId, userId, "TASK_UPDATED", "TASK", taskId,
-                Map.of("title", request.title().trim(), "assigneeId",
-                        request.assigneeId() == null ? 0L : request.assigneeId()));
+        Map<String, Object> changes = new LinkedHashMap<>();
+        changes.put("title", change(task.getTitle(), request.title().trim()));
+        changes.put("description", change(task.getDescription(), request.description()));
+        changes.put("priority", change(task.getPriority(), request.priority().name()));
+        changes.put("assigneeId", change(task.getAssigneeId(), request.assigneeId()));
+        changes.put("dueDate", change(task.getDueDate(), request.dueDate()));
+        auditService.record(workspaceId, userId, "TASK_UPDATED", "TASK", taskId, changes);
         boolean assigneeChanged = request.assigneeId() != null
                 && !request.assigneeId().equals(task.getAssigneeId());
         List<Long> recipients = assigneeChanged ? List.of(request.assigneeId()) : List.of();
@@ -153,7 +162,9 @@ public class TaskService {
         access.requireAtLeast(workspaceId, userId, WorkspaceRole.MANAGER);
         TaskEntity task = requireTask(workspaceId, taskId);
         // 归档项目允许删除任务用于清理，其余写操作（新建/修改/移动）在 ADR-015 中禁止
-        taskMapper.softDelete(workspaceId, taskId);
+        if (taskMapper.softDelete(workspaceId, taskId) == 0) {
+            throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "任务不存在或已删除");
+        }
         auditService.record(workspaceId, userId, "TASK_DELETED", "TASK", taskId,
                 Map.of("title", task.getTitle()));
         outboxService.append("TASK_DELETED", workspaceId, "TASK", taskId, userId, List.of(),
@@ -162,7 +173,8 @@ public class TaskService {
 
     public List<TaskHistoryDto> history(Long workspaceId, Long taskId, Long userId) {
         access.requireMember(workspaceId, userId);
-        requireTask(workspaceId, taskId);
+        TaskEntity task = requireTask(workspaceId, taskId);
+        requireProject(workspaceId, task.getProjectId());
         return historyMapper.findByTask(workspaceId, taskId).stream().map(TaskHistoryDto::from).toList();
     }
 
@@ -170,7 +182,7 @@ public class TaskService {
     public TaskDto move(Long workspaceId, Long taskId, Long userId, MoveTaskRequest request) {
         access.requireAtLeast(workspaceId, userId, WorkspaceRole.MEMBER);
         TaskEntity task = requireTask(workspaceId, taskId);
-        requireActiveProject(requireProject(workspaceId, task.getProjectId()));
+        requireActiveProject(requireProjectForShare(workspaceId, task.getProjectId()));
 
         TaskStatus currentStatus = TaskStatus.valueOf(task.getStatus());
         TaskStatus targetStatus = request.targetStatus();
@@ -212,18 +224,26 @@ public class TaskService {
             auditService.record(workspaceId, userId, "TASK_REORDERED", "TASK", taskId,
                     Map.of("position", position));
         }
-        List<Long> recipients = new java.util.ArrayList<>();
-        if (task.getAssigneeId() != null) {
-            recipients.add(task.getAssigneeId());
+        if (statusChanged) {
+            List<Long> recipients = new java.util.ArrayList<>();
+            if (task.getAssigneeId() != null) {
+                recipients.add(task.getAssigneeId());
+            }
+            if (task.getCreatedBy() != null) {
+                recipients.add(task.getCreatedBy());
+            }
+            recipients.removeIf(id -> id.equals(userId));
+            outboxService.append("TASK_STATUS_CHANGED", workspaceId, "TASK", taskId, userId,
+                    recipients.stream().distinct().toList(),
+                    Map.of("message", "任务「" + task.getTitle() + "」状态变更为 " + targetStatus.name(),
+                            "taskId", taskId, "title", task.getTitle(), "status", targetStatus.name()));
+        } else {
+            // 同列重排不属于状态变更，使用独立事件，避免触发 TASK_STATUS_CHANGED 通知。
+            outboxService.append("TASK_REORDERED", workspaceId, "TASK", taskId, userId, List.of(),
+                    Map.of("message", "任务「" + task.getTitle() + "」已重新排序",
+                            "taskId", taskId, "title", task.getTitle(), "status", targetStatus.name(),
+                            "position", position));
         }
-        if (task.getCreatedBy() != null) {
-            recipients.add(task.getCreatedBy());
-        }
-        recipients.removeIf(id -> id.equals(userId));
-        outboxService.append("TASK_STATUS_CHANGED", workspaceId, "TASK", taskId, userId,
-                recipients.stream().distinct().toList(),
-                Map.of("message", "任务「" + task.getTitle() + "」状态变更为 " + targetStatus.name(),
-                        "taskId", taskId, "title", task.getTitle(), "status", targetStatus.name()));
         return TaskDto.from(requireTask(workspaceId, taskId));
     }
 
@@ -287,6 +307,11 @@ public class TaskService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "项目不存在"));
     }
 
+    private ProjectEntity requireProjectForShare(Long workspaceId, Long projectId) {
+        return projectMapper.findActiveForShare(workspaceId, projectId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "项目不存在"));
+    }
+
     private void requireActiveProject(ProjectEntity project) {
         if (ProjectStatus.ARCHIVED.name().equals(project.getStatus())) {
             throw new BusinessException(ErrorCode.BUSINESS_CONFLICT, "项目已归档，不能修改任务");
@@ -301,5 +326,12 @@ public class TaskService {
 
     private static String boardKey(Long workspaceId, Long projectId, String status) {
         return "board:" + workspaceId + ":" + projectId + ":" + status;
+    }
+
+    private static Map<String, Object> change(Object oldValue, Object newValue) {
+        Map<String, Object> diff = new LinkedHashMap<>();
+        diff.put("old", oldValue);
+        diff.put("new", newValue);
+        return diff;
     }
 }

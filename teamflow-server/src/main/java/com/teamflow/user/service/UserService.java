@@ -1,6 +1,8 @@
 package com.teamflow.user.service;
 
 import com.teamflow.auth.mapper.RefreshSessionMapper;
+import com.teamflow.auth.entity.RefreshSessionEntity;
+import com.teamflow.auth.service.SessionRevocationService;
 import com.teamflow.common.error.BusinessException;
 import com.teamflow.common.error.ErrorCode;
 import com.teamflow.user.dto.SessionDto;
@@ -23,10 +25,13 @@ public class UserService {
 
     private final UserMapper userMapper;
     private final RefreshSessionMapper refreshSessionMapper;
+    private final SessionRevocationService sessionRevocationService;
 
-    public UserService(UserMapper userMapper, RefreshSessionMapper refreshSessionMapper) {
+    public UserService(UserMapper userMapper, RefreshSessionMapper refreshSessionMapper,
+                       SessionRevocationService sessionRevocationService) {
         this.userMapper = userMapper;
         this.refreshSessionMapper = refreshSessionMapper;
+        this.sessionRevocationService = sessionRevocationService;
     }
 
     public UserProfileDto profile(Long userId) {
@@ -48,9 +53,12 @@ public class UserService {
 
     @Transactional
     public void revokeSession(Long userId, Long sessionId) {
-        if (refreshSessionMapper.revokeByIdAndUser(sessionId, userId) == 0) {
-            throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "会话不存在");
-        }
+        RefreshSessionEntity session = refreshSessionMapper
+                .findActiveByIdAndUser(sessionId, userId, Instant.now())
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "会话不存在"));
+        refreshSessionMapper.lockFamily(session.getTokenFamily());
+        refreshSessionMapper.revokeFamily(session.getTokenFamily());
+        sessionRevocationService.closeFamilyAfterCommit(session.getTokenFamily());
     }
 
     private UserEntity requireUser(Long userId) {

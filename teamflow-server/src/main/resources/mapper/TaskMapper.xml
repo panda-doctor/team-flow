@@ -90,9 +90,15 @@
     </select>
 
     <update id="updatePosition">
-        UPDATE tasks SET position = #{position}, updated_at = now()
+        UPDATE tasks SET position = #{position}, version = version + 1, updated_at = now()
         WHERE workspace_id = #{workspaceId} AND id = #{id} AND deleted_at IS NULL
     </update>
+
+    <select id="clearAssignee" resultMap="taskMap" flushCache="true" useCache="false">
+        UPDATE tasks SET assignee_id = NULL, version = version + 1, updated_at = now()
+        WHERE workspace_id = #{workspaceId} AND assignee_id = #{assigneeId} AND deleted_at IS NULL
+        RETURNING <include refid="columns"/>
+    </select>
 
     <select id="findColumn" resultMap="columnMap">
         SELECT id, position FROM tasks

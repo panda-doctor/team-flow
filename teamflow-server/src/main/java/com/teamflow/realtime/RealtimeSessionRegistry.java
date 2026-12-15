@@ -9,6 +9,9 @@ import org.springframework.web.socket.WebSocketSession;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.Map;
+import java.util.UUID;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -34,9 +37,13 @@ public class RealtimeSessionRegistry {
     }
 
     public void bindUser(String sessionId, Long userId, Instant expiresAt) {
+        bindUser(sessionId, userId, null, expiresAt);
+    }
+
+    public void bindUser(String sessionId, Long userId, UUID tokenFamily, Instant expiresAt) {
         WebSocketSession session = sessions.get(sessionId);
         if (session != null) {
-            entries.put(sessionId, new SessionEntry(session, userId, expiresAt));
+            entries.put(sessionId, new SessionEntry(session, userId, tokenFamily, expiresAt));
         }
     }
 
@@ -63,6 +70,29 @@ public class RealtimeSessionRegistry {
         return closed;
     }
 
+    /** 登出/会话撤销时关闭同一令牌族的全部 WebSocket 会话。 */
+    public int closeTokenFamily(UUID tokenFamily) {
+        int closed = 0;
+        for (Map.Entry<String, SessionEntry> entry : Map.copyOf(entries).entrySet()) {
+            SessionEntry value = entry.getValue();
+            if (tokenFamily != null && tokenFamily.equals(value.tokenFamily())
+                    && close(entry.getKey(), value.session(), "session revoked")) {
+                closed++;
+            }
+        }
+        return closed;
+    }
+
+    public Set<TokenFamilyRef> activeTokenFamilies() {
+        Set<TokenFamilyRef> families = new HashSet<>();
+        entries.values().forEach(value -> {
+            if (value.tokenFamily() != null) {
+                families.add(new TokenFamilyRef(value.userId(), value.tokenFamily()));
+            }
+        });
+        return families;
+    }
+
     public int size() {
         return entries.size();
     }
@@ -81,6 +111,9 @@ public class RealtimeSessionRegistry {
         }
     }
 
-    private record SessionEntry(WebSocketSession session, Long userId, Instant expiresAt) {
+    private record SessionEntry(WebSocketSession session, Long userId, UUID tokenFamily, Instant expiresAt) {
+    }
+
+    public record TokenFamilyRef(Long userId, UUID tokenFamily) {
     }
 }

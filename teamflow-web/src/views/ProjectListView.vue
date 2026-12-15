@@ -1,10 +1,11 @@
 <script setup lang="ts">
 // 项目列表：筛选、分页、创建/编辑/归档/删除；项目管理需要 MANAGER 及以上。
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { canManageProjects } from '@/api/workspaces'
+import { apiErrorMessage } from '@/api/errors'
 import {
   createProject,
   deleteProject,
@@ -36,6 +37,7 @@ const form = reactive({ name: '', description: '' })
 async function load(): Promise<void> {
   loading.value = true
   try {
+    await workspaceStore.ensureLoaded(workspaceId.value)
     const data = await listProjects(workspaceId.value, {
       page: page.value,
       size: size.value,
@@ -43,11 +45,8 @@ async function load(): Promise<void> {
     })
     projects.value = data.items
     total.value = data.total
-    if (workspaceStore.workspaces.length === 0) {
-      await workspaceStore.load()
-    }
-  } catch {
-    ElMessage.error('加载项目失败')
+  } catch (error) {
+    ElMessage.error(apiErrorMessage(error, '加载项目失败'))
   } finally {
     loading.value = false
   }
@@ -96,8 +95,8 @@ async function submit(): Promise<void> {
     }
     dialogVisible.value = false
     await load()
-  } catch {
-    ElMessage.error('保存失败，可能需要 MANAGER 及以上角色')
+  } catch (error) {
+    ElMessage.error(apiErrorMessage(error, '保存失败，可能需要 MANAGER 及以上角色'))
   } finally {
     saving.value = false
   }
@@ -113,8 +112,8 @@ async function toggleArchive(project: Project): Promise<void> {
     })
     ElMessage.success(next === 'ARCHIVED' ? '项目已归档' : '项目已恢复')
     await load()
-  } catch {
-    ElMessage.error('操作失败')
+  } catch (error) {
+    ElMessage.error(apiErrorMessage(error, '操作失败'))
   }
 }
 
@@ -128,12 +127,16 @@ async function remove(project: Project): Promise<void> {
     await deleteProject(workspaceId.value, project.id)
     ElMessage.success('项目已删除')
     await load()
-  } catch {
-    ElMessage.error('删除失败')
+  } catch (error) {
+    ElMessage.error(apiErrorMessage(error, '删除失败'))
   }
 }
 
-onMounted(load)
+watch(workspaceId, () => {
+  page.value = 0
+  statusFilter.value = ''
+  void load()
+}, { immediate: true })
 </script>
 
 <template>

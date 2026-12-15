@@ -19,6 +19,7 @@ import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -44,6 +45,7 @@ class StompAuthInterceptorTest {
     private final Jwt jwt = Jwt.withTokenValue("token")
             .header("alg", "HS256")
             .subject("7")
+            .claim("sid", UUID.fromString("11111111-1111-1111-1111-111111111111"))
             .build();
 
     @BeforeEach
@@ -62,7 +64,8 @@ class StompAuthInterceptorTest {
 
         assertNotNull(accessor.getUser());
         assertEquals("7", accessor.getUser().getName());
-        verify(sessionRegistry).bindUser(eq("s1"), eq(7L), any());
+        verify(sessionRegistry).bindUser(eq("s1"), eq(7L),
+                eq(UUID.fromString("11111111-1111-1111-1111-111111111111")), any());
     }
 
     @Test

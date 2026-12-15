@@ -33,6 +33,13 @@
         WHERE workspace_id = #{workspaceId} AND user_id = #{userId} AND deleted_at IS NULL
     </select>
 
+    <select id="findActiveForUpdate" resultMap="memberMap">
+        SELECT id, workspace_id, user_id, role, joined_at, deleted_at
+        FROM workspace_members
+        WHERE workspace_id = #{workspaceId} AND user_id = #{userId} AND deleted_at IS NULL
+        FOR UPDATE
+    </select>
+
     <select id="findActiveByWorkspace" resultMap="memberRowMap">
         SELECT m.user_id, u.email, u.display_name, m.role, m.joined_at
         FROM workspace_members m
@@ -41,14 +48,16 @@
         ORDER BY m.joined_at, m.user_id
     </select>
 
-    <update id="updateRole">
+    <update id="updateRoleIfCurrent">
         UPDATE workspace_members SET role = #{role}
-        WHERE workspace_id = #{workspaceId} AND user_id = #{userId} AND deleted_at IS NULL
+        WHERE workspace_id = #{workspaceId} AND user_id = #{userId} AND role = #{expectedRole}
+          AND deleted_at IS NULL
     </update>
 
-    <update id="softDelete">
+    <update id="softDeleteIfCurrent">
         UPDATE workspace_members SET deleted_at = now()
-        WHERE workspace_id = #{workspaceId} AND user_id = #{userId} AND deleted_at IS NULL
+        WHERE workspace_id = #{workspaceId} AND user_id = #{userId} AND role = #{expectedRole}
+          AND deleted_at IS NULL
     </update>
 
     <update id="softDeleteAllByWorkspace">

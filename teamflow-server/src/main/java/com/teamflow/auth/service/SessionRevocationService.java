@@ -1,9 +1,12 @@
 package com.teamflow.auth.service;
 
 import com.teamflow.auth.mapper.RefreshSessionMapper;
+import com.teamflow.realtime.RealtimeSessionRegistry;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.UUID;
 
@@ -15,13 +18,32 @@ import java.util.UUID;
 public class SessionRevocationService {
 
     private final RefreshSessionMapper sessionMapper;
+    private final RealtimeSessionRegistry sessionRegistry;
 
-    public SessionRevocationService(RefreshSessionMapper sessionMapper) {
+    public SessionRevocationService(RefreshSessionMapper sessionMapper,
+                                    RealtimeSessionRegistry sessionRegistry) {
         this.sessionMapper = sessionMapper;
+        this.sessionRegistry = sessionRegistry;
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void revokeFamily(UUID tokenFamily) {
         sessionMapper.revokeFamily(tokenFamily);
+        closeFamilyAfterCommit(tokenFamily);
+    }
+
+    /** 将同一令牌族的 WebSocket 会话在事务提交后关闭，避免旧订阅继续接收事件。 */
+    public void closeFamilyAfterCommit(UUID tokenFamily) {
+        Runnable close = () -> sessionRegistry.closeTokenFamily(tokenFamily);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    close.run();
+                }
+            });
+        } else {
+            close.run();
+        }
     }
 }

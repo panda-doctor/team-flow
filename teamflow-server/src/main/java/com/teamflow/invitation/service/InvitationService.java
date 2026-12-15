@@ -12,6 +12,7 @@ import com.teamflow.invitation.entity.InvitationEntity;
 import com.teamflow.invitation.mapper.InvitationMapper;
 import com.teamflow.member.entity.WorkspaceMemberEntity;
 import com.teamflow.member.mapper.WorkspaceMemberMapper;
+import com.teamflow.outbox.OutboxService;
 import com.teamflow.user.entity.UserEntity;
 import com.teamflow.user.mapper.UserMapper;
 import com.teamflow.workspace.dto.WorkspaceDto;
@@ -24,8 +25,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * 邀请模块入口：邀请创建、查询、撤销，以及令牌校验与接受邀请。
@@ -42,16 +46,18 @@ public class InvitationService {
     private final WorkspaceAccess access;
     private final AuditService auditService;
     private final MemberRoleCache memberRoleCache;
+    private final OutboxService outboxService;
 
     public InvitationService(InvitationMapper invitationMapper, WorkspaceMemberMapper memberMapper,
                              UserMapper userMapper, WorkspaceAccess access, AuditService auditService,
-                             MemberRoleCache memberRoleCache) {
+                             MemberRoleCache memberRoleCache, OutboxService outboxService) {
         this.invitationMapper = invitationMapper;
         this.memberMapper = memberMapper;
         this.userMapper = userMapper;
         this.access = access;
         this.auditService = auditService;
         this.memberRoleCache = memberRoleCache;
+        this.outboxService = outboxService;
     }
 
     @Transactional
@@ -67,6 +73,8 @@ public class InvitationService {
         if (alreadyMember) {
             throw new BusinessException(ErrorCode.BUSINESS_CONFLICT, "该用户已是工作区成员");
         }
+        // 自然过期的邀请必须让出 pending 唯一约束，否则同邮箱无法再次邀请。
+        invitationMapper.revokeExpired(workspaceId, email);
         if (invitationMapper.countPending(workspaceId, email) > 0) {
             throw new BusinessException(ErrorCode.BUSINESS_CONFLICT, "该邮箱已有待处理邀请");
         }
@@ -85,6 +93,9 @@ public class InvitationService {
             // 并发创建同一邮箱邀请时由 uk_invitation_pending 兜底，映射为 409 而不是 500
             throw new BusinessException(ErrorCode.BUSINESS_CONFLICT, "该邮箱已有待处理邀请");
         }
+        auditService.record(workspaceId, actorId, "INVITATION_CREATED", "INVITATION", invitation.getId(),
+                Map.of("email", email, "role", invitation.getRole(),
+                        "expiresAt", invitation.getExpiresAt().toString()));
 
         return new InvitationCreatedDto(invitation.getId(), email, invitation.getRole(),
                 invitation.getExpiresAt(), rawToken);
@@ -145,6 +156,19 @@ public class InvitationService {
         memberRoleCache.evictAfterCommit(workspace.getId(), userId);
         auditService.record(workspace.getId(), userId, "INVITATION_ACCEPTED", "INVITATION",
                 invitation.getId(), java.util.Map.of("role", invitation.getRole()));
+        LinkedHashSet<Long> recipients = new LinkedHashSet<>();
+        if (workspace.getOwnerId() != null) {
+            recipients.add(workspace.getOwnerId());
+        }
+        if (invitation.getCreatedBy() != null) {
+            recipients.add(invitation.getCreatedBy());
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("message", user.getDisplayName() + " 已接受邀请并加入工作区「" + workspace.getName() + "」");
+        data.put("memberId", userId);
+        data.put("role", invitation.getRole());
+        outboxService.append("INVITATION_ACCEPTED", workspace.getId(), "INVITATION",
+                invitation.getId(), userId, List.copyOf(recipients), data);
         return WorkspaceDto.of(workspace, invitation.getRole());
     }
 }

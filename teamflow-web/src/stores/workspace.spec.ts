@@ -63,4 +63,31 @@ describe('workspace store', () => {
     expect(vi.mocked(listWorkspaces)).toHaveBeenCalledTimes(1)
     expect(store.currentId).toBe(1)
   })
+
+  it('reloads when the requested workspace is not in the initial list', async () => {
+    vi.mocked(listWorkspaces).mockResolvedValueOnce([
+      { id: 1, name: 'Alpha', description: null, ownerId: 1, role: 'OWNER', createdAt: '' },
+    ]).mockResolvedValueOnce([
+      { id: 1, name: 'Alpha', description: null, ownerId: 1, role: 'OWNER', createdAt: '' },
+      { id: 3, name: 'Gamma', description: null, ownerId: 3, role: 'MEMBER', createdAt: '' },
+    ])
+    const store = useWorkspaceStore()
+
+    await store.load()
+    await store.ensureLoaded(3)
+
+    expect(vi.mocked(listWorkspaces)).toHaveBeenCalledTimes(2)
+    expect(store.current?.name).toBe('Gamma')
+    expect(store.currentId).toBe(3)
+  })
+
+  it('upserts a newly created or accepted workspace into the local list', async () => {
+    const store = useWorkspaceStore()
+    await store.load()
+
+    store.upsert({ id: 3, name: 'Gamma', description: null, ownerId: 3, role: 'OWNER', createdAt: '' })
+
+    expect(store.workspaces).toHaveLength(3)
+    expect(store.workspaces.find((item) => item.id === 3)?.role).toBe('OWNER')
+  })
 })

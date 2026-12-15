@@ -33,6 +33,18 @@
         WHERE workspace_id = #{workspaceId} AND id = #{id} AND deleted_at IS NULL
     </select>
 
+    <select id="findActiveForShare" resultMap="projectMap">
+        SELECT <include refid="columns"/> FROM projects
+        WHERE workspace_id = #{workspaceId} AND id = #{id} AND deleted_at IS NULL
+        FOR SHARE
+    </select>
+
+    <select id="findActiveForUpdate" resultMap="projectMap">
+        SELECT <include refid="columns"/> FROM projects
+        WHERE workspace_id = #{workspaceId} AND id = #{id} AND deleted_at IS NULL
+        FOR UPDATE
+    </select>
+
     <select id="findPage" resultMap="projectMap">
         SELECT <include refid="columns"/> FROM projects
         WHERE workspace_id = #{workspaceId} AND deleted_at IS NULL

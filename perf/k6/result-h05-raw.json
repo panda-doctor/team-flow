@@ -1,0 +1,329 @@
+{
+    "metrics": {
+        "data_sent": {
+            "count": 2616918,
+            "rate": 8669.485280068924
+        },
+        "http_req_connecting": {
+            "avg": 0.007798814363143631,
+            "min": 0,
+            "med": 0,
+            "p(90)": 0,
+            "p(95)": 0,
+            "p(99)": 0,
+            "max": 2.8369
+        },
+        "vus": {
+            "value": 16,
+            "min": 16,
+            "max": 20
+        },
+        "http_req_duration{expected_response:true}": {
+            "p(90)": 59.828849999999996,
+            "p(95)": 62.65500499999999,
+            "p(99)": 78.55590600000002,
+            "max": 339.8708,
+            "avg": 19.775301388888906,
+            "min": 1.541,
+            "med": 9.5694
+        },
+        "data_received": {
+            "count": 55251883,
+            "rate": 183041.80198408602
+        },
+        "http_req_blocked": {
+            "max": 3.8831,
+            "avg": 0.011662381436314364,
+            "min": 0,
+            "med": 0,
+            "p(90)": 0,
+            "p(95)": 0,
+            "p(99)": 0.4981290000000575
+        },
+        "http_req_failed": {
+            "passes": 0,
+            "fails": 5904,
+            "thresholds": {
+                "rate<0.01": false
+            },
+            "value": 0
+        },
+        "http_reqs": {
+            "count": 5904,
+            "rate": 19.559130661918687
+        },
+        "http_req_waiting": {
+            "min": 0.7313,
+            "med": 8.90645,
+            "p(90)": 59.38066,
+            "p(95)": 62.28374,
+            "p(99)": 78.31568200000002,
+            "max": 338.6517,
+            "avg": 19.296256080623245
+        },
+        "http_req_sending": {
+            "avg": 0.004023238482384824,
+            "min": 0,
+            "med": 0,
+            "p(90)": 0,
+            "p(95)": 0,
+            "p(99)": 0.17759100000000008,
+            "max": 1.2065
+        },
+        "iteration_duration": {
+            "p(90)": 1060.28693,
+            "p(95)": 1063.04215,
+            "p(99)": 1077.5013959999999,
+            "max": 1186.3125,
+            "avg": 1020.1715059232881,
+            "min": 1001.9489,
+            "med": 1010.1107999999999
+        },
+        "vus_max": {
+            "value": 20,
+            "min": 20,
+            "max": 20
+        },
+        "http_req_duration": {
+            "avg": 19.775301388888906,
+            "min": 1.541,
+            "med": 9.5694,
+            "p(90)": 59.828849999999996,
+            "p(95)": 62.65500499999999,
+            "p(99)": 78.55590600000002,
+            "max": 339.8708
+        },
+        "iterations": {
+            "count": 5892,
+            "rate": 19.519376331305033
+        },
+        "http_req_receiving": {
+            "p(90)": 0.9750399999999999,
+            "p(95)": 1.057955,
+            "p(99)": 1.6042790000000002,
+            "max": 11.4769,
+            "avg": 0.4750220697831981,
+            "min": 0,
+            "med": 0.451
+        },
+        "checks": {
+            "passes": 5892,
+            "fails": 0,
+            "value": 1
+        },
+        "http_req_tls_handshaking": {
+            "p(95)": 0,
+            "p(99)": 0,
+            "max": 0,
+            "avg": 0,
+            "min": 0,
+            "med": 0,
+            "p(90)": 0
+        }
+    },
+    "setup_data": {
+        "tokens": [
+            {
+                "token": "<redacted>",
+                "workspaceId": 1
+            },
+            {
+                "token": "<redacted>",
+                "workspaceId": 1
+            },
+            {
+                "workspaceId": 1,
+                "token": "<redacted>"
+            },
+            {
+                "token": "<redacted>",
+                "workspaceId": 1
+            },
+            {
+                "token": "<redacted>",
+                "workspaceId": 1
+            }
+        ],
+        "workspaceId": 1,
+        "projectId": 1,
+        "tasks": [
+            {
+                "id": 1,
+                "version": 0
+            },
+            {
+                "id": 2,
+                "version": 0
+            },
+            {
+                "id": 3,
+                "version": 0
+            },
+            {
+                "id": 4,
+                "version": 0
+            },
+            {
+                "id": 5,
+                "version": 0
+            },
+            {
+                "id": 6,
+                "version": 0
+            },
+            {
+                "id": 7,
+                "version": 0
+            },
+            {
+                "version": 0,
+                "id": 8
+            },
+            {
+                "id": 9,
+                "version": 0
+            },
+            {
+                "id": 10,
+                "version": 0
+            },
+            {
+                "id": 11,
+                "version": 0
+            },
+            {
+                "id": 12,
+                "version": 0
+            },
+            {
+                "id": 13,
+                "version": 0
+            },
+            {
+                "id": 14,
+                "version": 0
+            },
+            {
+                "version": 0,
+                "id": 15
+            },
+            {
+                "id": 16,
+                "version": 0
+            },
+            {
+                "id": 17,
+                "version": 0
+            },
+            {
+                "id": 18,
+                "version": 0
+            },
+            {
+                "id": 19,
+                "version": 0
+            },
+            {
+                "id": 20,
+                "version": 0
+            },
+            {
+                "id": 21,
+                "version": 0
+            },
+            {
+                "id": 22,
+                "version": 0
+            },
+            {
+                "id": 23,
+                "version": 0
+            },
+            {
+                "id": 24,
+                "version": 0
+            },
+            {
+                "id": 25,
+                "version": 0
+            },
+            {
+                "id": 26,
+                "version": 0
+            },
+            {
+                "version": 0,
+                "id": 27
+            },
+            {
+                "id": 28,
+                "version": 0
+            },
+            {
+                "id": 29,
+                "version": 0
+            },
+            {
+                "id": 30,
+                "version": 0
+            }
+        ]
+    },
+    "root_group": {
+        "name": "",
+        "path": "",
+        "id": "d41d8cd98f00b204e9800998ecf8427e",
+        "groups": {},
+        "checks": {
+            "unread count 200": {
+                "passes": 608,
+                "fails": 0,
+                "name": "unread count 200",
+                "path": "::unread count 200",
+                "id": "efd6a7d749fe6cbab9a926bf3ff5b487"
+            },
+            "task list 200": {
+                "name": "task list 200",
+                "path": "::task list 200",
+                "id": "f73d723547ca2791cbb2eb7152183cb1",
+                "passes": 1012,
+                "fails": 0
+            },
+            "documents list 200": {
+                "name": "documents list 200",
+                "path": "::documents list 200",
+                "id": "e9656f1b6ba72cfa55abc9fe21e0d54f",
+                "passes": 838,
+                "fails": 0
+            },
+            "board 200": {
+                "id": "2ea6aa17694cf91669e648c2e2a3eedd",
+                "passes": 1211,
+                "fails": 0,
+                "name": "board 200",
+                "path": "::board 200"
+            },
+            "task update 200": {
+                "name": "task update 200",
+                "path": "::task update 200",
+                "id": "5b1568cde1272aebc40f03649eddb574",
+                "passes": 488,
+                "fails": 0
+            },
+            "search 200": {
+                "fails": 0,
+                "name": "search 200",
+                "path": "::search 200",
+                "id": "f1430541508c538fdf29bbd85cfe5de5",
+                "passes": 1154
+            },
+            "notifications 200": {
+                "path": "::notifications 200",
+                "id": "cd75c130d94ca4462f25f415154c1047",
+                "passes": 581,
+                "fails": 0,
+                "name": "notifications 200"
+            }
+        }
+    }
+}

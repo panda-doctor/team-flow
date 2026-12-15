@@ -28,4 +28,13 @@ public class JsonCodec {
             throw new IllegalStateException("JSON decode failed", ex);
         }
     }
+
+    /** 将任意对象归一化为 Map/List/标量树，供审计脱敏等通用结构处理。 */
+    public Object normalize(Object value) {
+        try {
+            return mapper.readValue(mapper.writeValueAsString(value), Object.class);
+        } catch (Exception ex) {
+            throw new IllegalStateException("JSON normalize failed", ex);
+        }
+    }
 }

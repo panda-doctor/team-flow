@@ -15,11 +15,20 @@ public interface WorkspaceMemberMapper {
 
     Optional<WorkspaceMemberEntity> findActive(@Param("workspaceId") Long workspaceId, @Param("userId") Long userId);
 
+    /** 敏感成员变更在锁定工作区行后再锁定成员行，使用数据库最新角色而非缓存。 */
+    Optional<WorkspaceMemberEntity> findActiveForUpdate(@Param("workspaceId") Long workspaceId,
+                                                       @Param("userId") Long userId);
+
     List<MemberRow> findActiveByWorkspace(@Param("workspaceId") Long workspaceId);
 
-    int updateRole(@Param("workspaceId") Long workspaceId, @Param("userId") Long userId, @Param("role") String role);
+    int updateRoleIfCurrent(@Param("workspaceId") Long workspaceId,
+                            @Param("userId") Long userId,
+                            @Param("expectedRole") String expectedRole,
+                            @Param("role") String role);
 
-    int softDelete(@Param("workspaceId") Long workspaceId, @Param("userId") Long userId);
+    int softDeleteIfCurrent(@Param("workspaceId") Long workspaceId,
+                            @Param("userId") Long userId,
+                            @Param("expectedRole") String expectedRole);
 
     int softDeleteAllByWorkspace(@Param("workspaceId") Long workspaceId);
 

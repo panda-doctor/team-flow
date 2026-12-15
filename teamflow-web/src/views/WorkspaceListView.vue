@@ -6,6 +6,7 @@ import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { createWorkspace } from '@/api/workspaces'
+import { apiErrorMessage } from '@/api/errors'
 
 const auth = useAuthStore()
 const workspaceStore = useWorkspaceStore()
@@ -18,8 +19,8 @@ const form = reactive({ name: '', description: '' })
 async function load(): Promise<void> {
   try {
     await workspaceStore.load()
-  } catch {
-    ElMessage.error('加载工作区失败')
+  } catch (error) {
+    ElMessage.error(apiErrorMessage(error, '加载工作区失败'))
   }
 }
 
@@ -31,14 +32,15 @@ async function submit(): Promise<void> {
   saving.value = true
   try {
     const created = await createWorkspace({ name: form.name.trim(), description: form.description || undefined })
+    workspaceStore.upsert(created)
     workspaceStore.select(created.id)
     dialogVisible.value = false
     form.name = ''
     form.description = ''
     ElMessage.success('工作区已创建')
     await router.push({ name: 'workspace-detail', params: { workspaceId: created.id } })
-  } catch {
-    ElMessage.error('创建工作区失败')
+  } catch (error) {
+    ElMessage.error(apiErrorMessage(error, '创建工作区失败'))
   } finally {
     saving.value = false
   }

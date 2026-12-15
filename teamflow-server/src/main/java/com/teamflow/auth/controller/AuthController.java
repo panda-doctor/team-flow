@@ -9,6 +9,7 @@ import com.teamflow.auth.service.AuthService;
 import com.teamflow.auth.support.ClientInfo;
 import com.teamflow.auth.support.RefreshCookieFactory;
 import com.teamflow.common.api.ApiResponse;
+import com.teamflow.common.crypto.Tokens;
 import com.teamflow.common.ratelimit.RateLimitService;
 import com.teamflow.common.ratelimit.RateLimitedException;
 import com.teamflow.config.CookieProperties;
@@ -16,6 +17,7 @@ import com.teamflow.user.dto.UserProfileDto;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -29,6 +31,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Duration;
+import java.util.Locale;
 
 /**
  * 认证接口，契约见 docs/API.md 第 2 节。
@@ -43,13 +46,22 @@ public class AuthController {
     private final RefreshCookieFactory cookieFactory;
     private final CookieProperties cookieProperties;
     private final RateLimitService rateLimitService;
+    private final int registerLimit;
+    private final int loginLimit;
+    private final int refreshLimit;
 
     public AuthController(AuthService authService, RefreshCookieFactory cookieFactory,
-                          CookieProperties cookieProperties, RateLimitService rateLimitService) {
+                          CookieProperties cookieProperties, RateLimitService rateLimitService,
+                          @Value("${app.rate-limit.auth-register-per-minute:5}") int registerLimit,
+                          @Value("${app.rate-limit.auth-login-per-minute:10}") int loginLimit,
+                          @Value("${app.rate-limit.auth-refresh-per-minute:30}") int refreshLimit) {
         this.authService = authService;
         this.cookieFactory = cookieFactory;
         this.cookieProperties = cookieProperties;
         this.rateLimitService = rateLimitService;
+        this.registerLimit = registerLimit;
+        this.loginLimit = loginLimit;
+        this.refreshLimit = refreshLimit;
     }
 
     /**
@@ -59,7 +71,8 @@ public class AuthController {
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResponse<UserProfileDto> register(@Valid @RequestBody RegisterRequest request,
                                                 HttpServletRequest servletRequest) {
-        limit("register", 5, servletRequest);
+        limit("register", registerLimit, servletRequest);
+        limit("register", registerLimit, servletRequest, request.email());
         return ApiResponse.success(authService.register(request));
     }
 
@@ -69,7 +82,8 @@ public class AuthController {
     @PostMapping("/login")
     public ResponseEntity<ApiResponse<AuthResponse>> login(@Valid @RequestBody LoginRequest request,
                                                            HttpServletRequest servletRequest) {
-        limit("login", 10, servletRequest);
+        limit("login", loginLimit, servletRequest);
+        limit("login", loginLimit, servletRequest, request.email());
         AuthResult result = authService.login(request,
                 ClientInfo.userAgent(servletRequest), ClientInfo.ipOrNull(ClientInfo.ip(servletRequest)));
         return withRefreshCookie(result);
@@ -82,7 +96,7 @@ public class AuthController {
     public ResponseEntity<ApiResponse<AuthResponse>> refresh(
             @CookieValue(name = "${app.cookie.refresh-name:tf_refresh}", required = false) String refreshToken,
             HttpServletRequest servletRequest) {
-        limit("refresh", 30, servletRequest);
+        limit("refresh", refreshLimit, servletRequest);
         if (refreshToken == null || refreshToken.isBlank()) {
             throw new com.teamflow.common.error.BusinessException(
                     com.teamflow.common.error.ErrorCode.UNAUTHENTICATED, "缺少刷新令牌");
@@ -128,7 +142,18 @@ public class AuthController {
     }
 
     private void limit(String scope, int limit, HttpServletRequest request) {
-        String key = "rate:auth:" + scope + ":ip:" + ClientInfo.ip(request);
+        limitKey("rate:auth:" + scope + ":ip:" + ClientInfo.ip(request), limit);
+    }
+
+    private void limit(String scope, int limit, HttpServletRequest request, String account) {
+        if (account == null || account.isBlank()) {
+            return;
+        }
+        String normalized = Tokens.sha256Hex(account.trim().toLowerCase(Locale.ROOT));
+        limitKey("rate:auth:" + scope + ":account:" + normalized, limit);
+    }
+
+    private void limitKey(String key, int limit) {
         rateLimitService.tryConsume(key, limit, WINDOW)
                 .ifPresent(retryAfter -> {
                     throw new RateLimitedException(retryAfter);

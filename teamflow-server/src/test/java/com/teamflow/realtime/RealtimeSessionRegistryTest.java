@@ -6,6 +6,7 @@ import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.WebSocketSession;
 
 import java.time.Instant;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
@@ -58,5 +59,16 @@ class RealtimeSessionRegistryTest {
         registry.unregister("s1");
 
         assertEquals(0, registry.closeUserSessions(7L));
+    }
+
+    @Test
+    void closesSessionsOfRevokedTokenFamily() throws Exception {
+        UUID family = UUID.randomUUID();
+        registry.register(session);
+        registry.bindUser("s1", 7L, family, Instant.now().plusSeconds(600));
+
+        assertEquals(1, registry.closeTokenFamily(family));
+        verify(session).close(any(CloseStatus.class));
+        assertEquals(0, registry.closeTokenFamily(family));
     }
 }

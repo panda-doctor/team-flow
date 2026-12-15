@@ -16,6 +16,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -23,7 +24,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -104,11 +107,31 @@ class AuthServiceTest {
     }
 
     @Test
+    void registerRejectsPasswordOverBcryptByteLimitBeforeHashing() {
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.register(new RegisterRequest("alice@example.com",
+                        "密".repeat(40) + "A1", "Alice")));
+
+        assertEquals(ErrorCode.VALIDATION_ERROR, ex.errorCode());
+        verifyNoInteractions(userMapper);
+    }
+
+    @Test
+    void loginRejectsPasswordOverBcryptByteLimit() {
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.login(new LoginRequest("alice@example.com", "密".repeat(30) + "A1"), "ua", null));
+
+        assertEquals(ErrorCode.VALIDATION_ERROR, ex.errorCode());
+        verifyNoInteractions(userMapper);
+    }
+
+    @Test
     void loginIssuesAccessAndRefreshTokens() {
+        UUID family = UUID.randomUUID();
         when(userMapper.findByEmail("alice@example.com")).thenReturn(Optional.of(user("alice@example.com")));
         when(refreshTokenService.issue(1L, "ua", null))
-                .thenReturn(new RefreshTokenService.IssuedRefreshToken("refresh-1", java.util.UUID.randomUUID()));
-        when(accessTokenService.issue(any())).thenReturn("access-1");
+                .thenReturn(new RefreshTokenService.IssuedRefreshToken("refresh-1", family));
+        when(accessTokenService.issue(any(), eq(family))).thenReturn("access-1");
         when(accessTokenService.accessTtlSeconds()).thenReturn(900L);
 
         AuthResult result = service.login(new LoginRequest("alice@example.com", "Password123"), "ua", null);
@@ -116,7 +139,7 @@ class AuthServiceTest {
         assertEquals("access-1", result.accessToken());
         assertEquals("refresh-1", result.refreshToken());
         assertEquals(1L, result.user().id());
-        verify(accessTokenService).issue(any());
+        verify(accessTokenService).issue(any(), eq(family));
         verify(refreshTokenService).issue(1L, "ua", null);
     }
 

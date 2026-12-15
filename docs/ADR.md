@@ -37,6 +37,7 @@
 ## ADR-007 单一 OWNER 与转让事务
 
 - 决策：每个工作区至多一个有效 OWNER（V2 部分唯一索引兜底）；只有 OWNER 可转让，单事务内同步 `owner_id` 与成员角色，先降原 OWNER 再升新 OWNER。
+- 转让契约固定：请求只带 `userId`；目标必须是本工作区有效成员，非成员按不可见返回 404，转让给自己返回 409 `BUSINESS_CONFLICT`；原 OWNER 固定降为 ADMIN，不提供目标角色参数。
 - 影响：`workspaces.owner_id` 与成员角色的一致性由应用层保证（数据库无法约束跨表一致性）。
 
 ## ADR-008 通知幂等
@@ -77,7 +78,7 @@
 
 - 项目：创建/修改/删除需要 OWNER/ADMIN/MANAGER；MEMBER 与 VIEWER 只读。
 - 任务：创建/编辑/移动需要 MEMBER 及以上；删除任务需要 MANAGER 及以上；VIEWER 全部只读。
-- `ARCHIVED` 项目只读：禁止新建、修改、移动任务；允许 MANAGER 及以上删除任务用于清理；查询与历史不受影响。
+- `ARCHIVED` 项目只读：禁止新建、修改、移动任务，禁止发表/删除评论和关联/解除任务-文档；仅允许 MANAGER 及以上删除任务用于清理；查询与历史不受影响。恢复 ACTIVE 后上述写操作恢复。
 - 理由：TECH 6.2 对 MEMBER 的项目操作留了“按策略”，这里统一为“成员可协作任务、管理项目需要更高角色”。
 
 ## ADR-016 实时事件与通知投递语义
@@ -103,3 +104,64 @@
 - 更新 SQL 使用 `WHERE version = ?`，成功后 `version = version + 1`；0 行时区分 404 与 409 `OPTIMISTIC_LOCK_CONFLICT`。
 - 前端在 409 时重新拉取最新文档并提示重新编辑，避免后提交者静默覆盖他人修改。
 - 理由：文档是多人协作资源，静默覆盖会造成内容丢失；与任务使用同一套版本号语义，降低理解成本。
+
+## ADR-019 通知类型生产与评论摘要
+
+- 五种 `NotificationType` 均由真实业务事件生产：任务指派/状态变更、评论、邀请接受、成员角色变更；邀请与成员通知只走个人通知队列，不广播到任务 topic。
+- 接收人按业务关系确定并排除操作者：`INVITATION_ACCEPTED` 通知 OWNER 与邀请创建人，`MEMBER_ROLE_CHANGED` 通知被修改角色者。
+- 评论通知只保存 `taskId`、`taskTitle`、`commentId` 与安全提示文案，不保存评论正文或 `excerpt`；V9 清理历史通知与未投递 Outbox 中的摘录。
+- 理由：枚举与文档已经承诺该通知类型，保持生产者完整；摘要会在删除后继续留存敏感内容，元数据足够支撑通知展示。
+
+## ADR-020 删除幂等与失效资源通知过滤
+
+- 四类软删除资源（任务、项目、评论、文档）以条件 UPDATE 的影响行数作为成功依据；0 行返回 404，避免并发重复删除重复写审计/Outbox。
+- 通知生成前复核接收成员与目标资源活跃性：任务/评论删除后，待投递 TASK/COMMENT 事件不生成通知，但事件仍完成投递记录。
+- 理由：API 已约定重复删除返回 404；仅校验成员会把历史事件变成指向已删除资源的通知。
+
+## ADR-021 审计 changes 白名单与递归脱敏
+
+- 审计 `changes` 按 action 定义允许字段；未登记 action 丢弃全部字段，避免新接口默认把任意 Map 写入审计。
+- 字段值递归处理 Map、Iterable、数组与 POJO，丢弃敏感 key 变体，脱敏 Bearer/JWT/键值凭证形态，限制深度 5、集合 50、字符串 500。
+- 理由：审计表可能长期保留，未来调用方增加字段时不能依赖不断补关键词黑名单。
+
+## ADR-022 项目负责人固定为创建者
+
+- MVP 不提供独立的项目负责人指派/变更 API 与 UI；`projects.owner_id` 固定等于 `created_by`，创建项目时两者都由当前用户在服务端写入。
+- V10 先回填历史为空/不一致数据，再设置 `owner_id NOT NULL`、`fk_project_owner` 用户外键与 `ck_project_owner_creator` 约束；工作区所有权转让不改变项目 owner。
+- 理由：当前产品和审计均未定义项目负责人独立指派流程；固定的领域语义比可空且无外键的“半实现”更可靠。未来需要独立负责人时另行设计迁移、权限、审计与 UI。
+
+## ADR-023 任务-文档关联实时事件与保留策略
+
+- `task_documents` 增加 `(workspace_id, document_id)` 反向查询索引；任务/文档软删除时保留关联行，API 按双方 `deleted_at` 过滤，运维使用 `deploy/scripts/task-document-orphan-report.sql` 监控孤儿数量，MVP 不自动物理清理。
+- link/unlink 只有实际插入或删除时才写审计和 `TASK_DOCUMENT_LINKED` / `TASK_DOCUMENT_UNLINKED` Outbox 事件；事件在文档主题广播，前端评论抽屉据此刷新关联列表。
+- 理由：保留历史关联并监控可避免不可逆清理；把幂等操作从审计/事件中排除，保证来源事件和推送不重复，同时让多客户端关联列表保持可见更新。
+
+## ADR-024 通知用户维度索引与前端分页
+
+- V11 移除不匹配的 `idx_notification_unread`，新增 `idx_notification_user_time (user_id, created_at DESC, id DESC)` 与相同的 unread 部分索引。
+- 前端通知抽屉每页 30 条并支持加载更多；抽屉打开时收到通知推送会重新加载列表，关闭时只刷新未读数；`markRead`/`markAll`/加载失败通过 UI 消息提示。
+- 理由：通知查询始终按当前用户过滤，旧 workspace 前缀索引无法支持列表与未读计数；固定 30 条会隐藏第 31 条及之后的通知，实时场景也不能只更新角标。
+
+## ADR-025 密码 UTF-8 字节上限
+
+- 注册与登录密码在 Bean Validation 层限制 UTF-8 不超过 72 字节，防止 BCrypt 编码异常落到 500；注册仍限制 8–64 字符、字母与数字，登录另加 64 字符上限。
+- `AuthService` 保留同样的字节边界防线并抛出 `VALIDATION_ERROR`，异常响应不包含 BCrypt/堆栈等内部细节。
+- 理由：BCrypt 的 72 字节是字节限制，`@Size` 的字符限制无法覆盖多字节密码；在控制器前拦截并保留服务层防线，避免未来新增入口绕过。
+
+## ADR-026 所有权转让固定降级
+
+- 转让请求只接受目标 `userId`；原 OWNER 固定降为 ADMIN，目标固定升为 OWNER，不提供请求角色参数。
+- 目标非本工作区成员按不可见返回 404；转让给自己返回 409；审计与并发转移由同一事务和行锁保证。
+- 理由：当前 UI、DTO 与实现都采用单一固定规则；保留“可指定原 OWNER 新角色”的设计会产生未实现的 API 承诺。
+
+## ADR-027 模块边界冻结与 ArchUnit
+
+- 新代码不得直接跨模块访问 Mapper；跨模块查询通过模块暴露的查询接口/门面或评审批准的共享读模型。
+- 审计前已有的 20 条跨模块 Mapper 只读依赖由 `ModuleBoundaryTest` 显式清单冻结，只允许减少；Controller 不得直接依赖任何 Mapper。
+- 理由：完整重构需要改动多组参数化测试和事务边界，先以可执行门禁阻止债务扩大，并将其作为后续技术债逐步消除。
+
+## ADR-028 Markdown XSS 与安全响应头
+
+- 后端保留原始 Markdown 存储；前端统一通过 `renderMarkdown`（marked + DOMPurify）渲染，禁止直接 `v-html` 原始解析结果；消毒测试覆盖脚本、事件处理器、iframe/form 与 `javascript:` 链接。
+- Nginx 增加 CSP、`X-Content-Type-Options`、`X-Frame-Options`；CSP 只允许同源脚本，样式允许内联属性以兼容组件库；连接来源允许同源与 `ws:`/`wss:` scheme，图片来源允许同源、`data:`、`blob:` 和任意 HTTPS，后两项是保留 WebSocket/Markdown 远程图片能力的显式放宽项。
+- 理由：当前唯一富文本渲染点虽已清洗，但缺少回归测试和安全头纵深；统一入口与配置测试让新增渲染点无法默默绕过边界。

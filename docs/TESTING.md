@@ -2,7 +2,7 @@
 
 > 文档版本：v1.0  
 > 状态：开发基线  
-> 更新日期：2026-12-13  
+> 更新日期：2026-12-15
 > 关联文档：[TECHNICAL_DESIGN.md](./TECHNICAL_DESIGN.md)、[API.md](./API.md)、[DEPLOYMENT.md](./DEPLOYMENT.md)
 
 ## 1. 测试目标
@@ -31,7 +31,7 @@
 | 前端单元测试 | Vitest | 组件、Pinia store、composables、工具函数 |
 | E2E 测试 | Playwright | 登录、工作区、任务看板、评论、文档 |
 | 性能测试 | k6 | API 延迟、并发、错误率 |
-| 代码结构检查 | 可选 ArchUnit | 分层依赖与模块边界 |
+| 代码结构检查 | ArchUnit（强制门禁） | 分层依赖与模块边界；见 `ModuleBoundaryTest` |
 
 Testcontainers 2.x 的模块坐标带 `testcontainers-` 前缀（如 `testcontainers-postgresql`、`testcontainers-junit-jupiter`）；旧坐标 `org.testcontainers:postgresql` 最高只到 1.21.4，不得继续使用。Testcontainers 官方不提供 Redis 模块，Redis 容器测试使用 `GenericContainer("redis:7")`。
 
@@ -97,22 +97,25 @@ Testcontainers 2.x 的模块坐标带 `testcontainers-` 前缀（如 `testcontai
 
 ### 5.0 已入库的接口级集成测试
 
-`teamflow-server/src/test/java/com/teamflow/integration/AuthWorkspaceIntegrationTest.java`
+`teamflow-server/src/test/java/com/teamflow/integration/AuthWorkspaceIntegrationTest.java`（35 个接口级/并发/STOMP 用例）
 
 | 覆盖点 | 断言 |
 |---|---|
 | Flyway 空库迁移 | 容器启动后注册即依赖迁移表，失败则测试失败 |
-| 认证 | 注册 201、重复邮箱 409、错误密码 401、无 Token 401、`/me` 200 |
-| Refresh 轮换与 CSRF | 携带 `XSRF-TOKEN` Cookie 与同名头刷新 200，旧令牌重放 401，令牌族撤销后当前令牌 401 |
+| 认证 | 注册 201、重复邮箱 409、错误密码 401、无 Token 401、`/me` 200；登出/会话撤销后旧 Access Token 401 |
+| Refresh 轮换与 CSRF | 携带 `XSRF-TOKEN` Cookie 与同名头刷新 200，缺 CSRF 403，旧令牌宽限外重放 401，令牌族撤销后当前令牌 401 |
 | 租户隔离 | 非成员访问工作区 404 |
 | 邀请 | 创建 201、接受 200、重复接受 409、MEMBER 邀请 403 |
-| 软删除 | 删除工作区 204 后读取 404 |
+| 软删除与并发 | 删除工作区 204 后读取 404；项目生命周期行锁、OWNER 转让/移除并发、任务负责人清理与 reindex 版本 |
+| 审计与通知 | 工作区生命周期审计、删除后仅最后 OWNER 可查、失效成员历史通知过滤 |
+| 搜索与文档 | 中英文/数字/特殊字符/短词、GIN 计划验证、列表与搜索不投影全文、审计与关联 |
+| 实时与撤销 | STOMP 授权/推送、成员移除/工作区删除/禁用账号关闭会话、重复 eventId 通知幂等 |
 
 执行方式与限制：
 
-- 类上使用 `@Testcontainers(disabledWithoutDocker = true)`：**无 Docker 的本地环境自动跳过**（不会创建 Spring 上下文）。
-- CI（GitHub Actions Ubuntu runner 自带 Docker）执行 `./mvnw verify` 时会真实运行这两条用例。
-- 测试不使用 Redis：限流组件在 Redis 不可用时降级放行，避免引入额外容器依赖。
+- 类上使用 `@Testcontainers(disabledWithoutDocker = true)`：**无 Docker 的本地环境自动跳过**；这只用于本地可运行性，不能作为验收证据。
+- CI（GitHub Actions Ubuntu runner 自带 Docker）执行 `./mvnw verify`；随后扫描 Surefire 报告，发现任何 `Skipped: >0` 即失败。另有 `backend-coverage` job 执行 `./mvnw -Pcoverage verify`，只运行不依赖 Spring 上下文/容器的单元测试并上传 JaCoCo 报告。
+- 本类仍把应用 Redis 指向不可达端口并调高认证限流测试窗口，用于覆盖本地限流兜底与不依赖 Redis 的接口行为；真实 Redis 由 `RedisMemberRoleCacheTest`（2 个）和 `RateLimitServiceRedisTest`（3 个，原子窗口、TTL 修复、并发不超限）覆盖。当前容器测试共 40 个（PostgreSQL 集成 35 + Redis 5）。
 
 接口契约层的快速测试（不启动 Spring 容器）见
 `src/test/java/com/teamflow/auth/AuthControllerValidationTest.java`，覆盖 DTO 校验与 201/400/409/统一响应结构。
@@ -124,14 +127,14 @@ Testcontainers 2.x 的模块坐标带 `testcontainers-` 前缀（如 `testcontai
 - Workspace A 的成员不能读取 Workspace B 任务。
 - Workspace A 的用户不能通过伪造路径 ID 修改 Workspace B 项目。
 - `workspace_id` 与 `project_id` 不匹配的任务插入被复合外键拒绝。
-- 将非本工作区成员设为任务负责人被数据库约束拒绝。
+- 应用层拒绝跨工作区/非活跃成员负责人；数据库复合外键只保证成员行存在，不替代活跃状态校验。
 - 评论引用其他工作区任务被拒绝。
 - 任务与文档跨工作区关联被拒绝。
 - 文档搜索不得返回其他工作区数据。
 - 事务失败时任务更新、历史记录、审计和 Outbox 事件保持一致回滚。
-- 软删除后默认查询不返回该资源，任务历史与审计记录仍可查询。
-- 删除项目级联软删其下任务，任务历史保留且可追溯。
-- 移除成员后任务历史与历史 assignee 仍可查询；重新邀请时复用原成员行并清除 `deleted_at`，成员唯一约束仍成立。
+- 软删除后默认查询不返回该资源；任务历史与审计行保留在数据库，但任务历史 API 对已删任务/项目/工作区返回 404；审计记录通过删除后的授权规则查询。
+- 删除项目级联软删其下任务，`task_history` 行保留供数据库/运维追溯，不作为已删任务 API 的可访问承诺。
+- 移除成员时在同一事务清空其活跃任务负责人（递增 version）并保留任务历史；重新邀请时复用原成员行并清除 `deleted_at`，成员唯一约束仍成立。
 - 已软删除的成员、项目、任务不会触发复合外键失败，但业务层访问返回 404。
 
 ### 5.2 SQL 与索引测试
@@ -287,7 +290,8 @@ cd teamflow-web
 npm run test:e2e
 ```
 
-- 本地使用 `dev` profile 与 dev 数据库，测试数据使用唯一邮箱/名称并在结束时软删除工作区，不连接生产库；
+- 本地使用 `dev` profile 与 dev 数据库，测试数据使用唯一邮箱/名称并在结束时软删除工作区，不连接生产库；E2E 已拆为 `core-flow`、`documents`、`notifications`、`permissions`、`smoke`、`ux` 六个文件共 15 条；
+- 所有创建资源的测试使用 `e2e/support.ts` 的 cleanup fixture，在 `try/finally` 中通过 API 软删除工作区；Playwright 启动后端时提高认证限流阈值，避免连续重跑误触 429。MVP 无账号删除接口，因此唯一 E2E 账号保留在开发库但不会复用或与工作区残留混淆；
 - CI 的 `e2e` job 使用独立 `postgres:17` 服务容器与带密码的 Redis 容器，自动安装 Chromium；
 - 测试优先使用角色/文本定位；`.el-dialog` 等 Element Plus 内部 class 仅在无稳定角色可用时使用；
 - 拖拽使用 Playwright `dragTo` 真实鼠标操作，不再手工 `dispatchEvent`。
@@ -313,25 +317,26 @@ npm run test:e2e
 
 ### 11.2 k6 场景
 
-- 登录与刷新请求。
-- 项目列表分页。
-- 任务看板加载。
-- 任务更新与移动。
-- 文档搜索。
+- setup 阶段登录 5 个 perf 账号；5 分钟主循环不包含登录/刷新，避免认证限流干扰 API 基线。
+- 任务列表/看板加载。
+- 任务更新。
+- 文档列表与文档搜索。
 - 通知列表与未读数量。
 
 压力测试不得在生产环境未经授权执行。
 
-实际执行：`perf/seed.sql` 生成 10,000 任务 + 10,000 文档；`perf/k6/baseline.js` 以 20 VU 运行 5 分钟，
-结果见 `docs/PERF_BASELINE.md`。阈值 `http_req_failed < 1%`；性能目标只按实测报告，不预置通过线。
+实际执行（H05 隔离复核）：`perf/seed.sql` 生成 10,000 任务 + 10,000 文档；专用 PostgreSQL 17、Redis 7 与后端 8081 进程，`perf/k6/baseline.js` 以 20 VU 运行 5 分钟。k6 退出码 0，`http_req_failed` 阈值通过（0 / 5,904），P95 62.66 ms；规范结果 `perf/k6/result.json`，原始摘要 `perf/k6/result-h05-raw.json`，终端日志 `perf/k6/h05-run.txt`，完整环境、预检与原始旧结果说明见 `docs/PERF_BASELINE.md`。性能证据与功能门禁分开。
 
 ## 12. 自动化测试命令
 
-最终命令以仓库 `pom.xml`、Maven Wrapper、`package.json` 中实际脚本为准。建议提供以下脚本别名：
+当前仓库命令如下（以 `pom.xml`、Maven Wrapper、`package.json` 实际脚本为准）：
 
 ```bash
 # 后端全部验证（包含单元与集成测试）
 ./mvnw verify
+
+# 后端单元覆盖率（coverage profile 排除真实容器测试，输出 target/site/jacoco）
+./mvnw -Pcoverage clean verify
 
 # 前端依赖安装
 npm ci
@@ -342,11 +347,14 @@ npm run lint
 # 前端单元测试
 npm run test:unit
 
+# 前端核心逻辑覆盖率（阈值 70%，输出 coverage/）
+npm run test:coverage
+
 # 前端生产构建
 npm run build
 
 # Playwright E2E
-$env:PLAYWRIGHT_BROWSERS_PATH = "D:\TestTools\playwright-browsers"
+$env:PLAYWRIGHT_BROWSERS_PATH = "D:\TestTools\playwright-browsers"   # 仅当前 Windows 本机需要
 npm run test:e2e
 
 # k6 性能基线
@@ -359,22 +367,83 @@ Windows 环境使用 `mvnw.cmd`，并通过项目文档统一命令说明。
 
 Pull Request 至少执行：
 
-- 后端编译与单元测试。
-- Testcontainers 集成测试（CI 环境支持 Docker 时）。
+- 后端编译、单元测试与 Testcontainers/Redis 集成测试；CI 扫描 Surefire 报告，任何跳过都会失败。
 - 前端 lint、Vitest 和 build。
 - 关键权限测试。
 - 数据库迁移验证。
-- `e2e` job：独立 PostgreSQL/Redis 容器 + Chromium，运行 Playwright 主流程。
+- `e2e` job：独立 PostgreSQL/Redis 容器 + Chromium，运行 Playwright 主流程与账号/审计页面入口。
 
 主分支发布前还应执行核心 Playwright E2E、容器镜像构建和部署健康检查。
 
 ## 14. 覆盖率与缺陷处理
 
 - 核心模块行覆盖率目标：≥ 70%，但不能代替关键场景测试。
-- PermissionManager、租户隔离、任务状态机、Outbox 和 Refresh Token 必须有专门测试。
+- 覆盖率报告：后端 `./mvnw -Pcoverage clean verify` 生成 `target/site/jacoco`（默认 verify 不含 JaCoCo，避免 Docker/Testcontainers 与 JVM agent 的退出冲突），前端 `npm run test:coverage` 生成 `coverage/`（text/html/json-summary）；CI 通过独立 job 上传两个 artifact。报告结果以实际产物为准，不以历史截图为证据。
+- 前端行覆盖率门槛为 70%，统计范围为 `src/api`、`src/stores`、`src/realtime`、`src/router` 逻辑层；Vue 页面交互由 Playwright E2E 覆盖，不为页面模板行数设置虚假的高覆盖率目标。页面级交互仍必须通过 E2E 与关键路径回归。
+- `WorkspaceAccess`、租户隔离、任务状态机、Outbox 和 Refresh Token 必须有专门测试。
 - 严重权限或数据泄露问题阻断发布。
 - 每个修复缺陷都应增加回归测试。
 - 测试失败不得通过跳过测试或降低断言绕过；如需临时跳过，必须说明原因、风险、责任人与移除期限。
+
+### 14.1 审计整改 P2-19 测试覆盖清单（2026-12-14）
+
+| 审计要求 | 自动化证据 | 结果 |
+|---|---|---|
+| Controller/MockMvc 覆盖 | `AuthControllerValidationTest`（11）、`DocumentControllerRateLimitTest`（2）、`ControllerContractTest`（10，覆盖工作区、成员、邀请、接受邀请、项目、任务、文档、评论、通知、用户、审计 Controller 的校验、分页、状态码与当前主体传递） | 23 个用例通过 |
+| 并发与租户隔离 | `AuthWorkspaceIntegrationTest`：`concurrentMoveOnlyOneWriterWins`、`concurrentMovesAndOutboxClaimsStayConsistent`、`taskCreationWaitsForProjectLifecycleLock`、`concurrentOwnershipTransferKeepsExactlyOneOwner`、`concurrentTransferAndMemberRemovalLeavesConsistentOwner` | 通过 |
+| 事务回滚 | `AuthWorkspaceIntegrationTest.commentOutboxAndNotificationAreConsistentAndIdempotent` 中回滚评论创建事务，断言评论与 Outbox 均不残留；Outbox 重试用例断言失败后事务外重试 | 通过 |
+| CSRF 负例 | `AuthWorkspaceIntegrationTest.authenticationFlowIssuesTokensAndRejectsBadCredentials`：refresh 缺少 `X-XSRF-TOKEN` 返回 403，带有效 token 返回 200；`logoutRevokesRefreshToken` 验证带有效 Bearer+CSRF 的登出返回 204 后旧令牌族失效。带 Authorization 的请求不由浏览器自动附带凭据，不能据此推导缺失 CSRF 的 logout 负例 | 通过（refresh 负例；logout 不宣称 CSRF 负例） |
+| WebSocket 移除/失效 | `removedMemberDoesNotReceiveNotificationsAfterReconnect`、`deletingWorkspaceClosesSubscribedWebSockets`、`disablingUserInvalidatesAccessTokenAndClosesSocket` | 通过 |
+| 缓存失效 | `MemberRoleCacheTest`（提交后二次删除）、`RedisMemberRoleCacheTest`（真实 Redis 命中/失效/TTL）、`WorkspaceAccessTest`（权限撤销后下一次读取立即生效）；授权路径已改为直接读库，不再以缓存作为授权事实 | 通过 |
+| 刷新并发 | `RefreshTokenServiceTest`：并发败者不撤销胜出者、宽限窗口内不误撤销、窗口外旧令牌重放撤销令牌族 | 通过 |
+| 前端 http/router/STOMP/组件/安全 | `src/api/http.spec.ts`、`httpSession.spec.ts`、`session.spec.ts`、`errors.spec.ts`、`src/router/guard.spec.ts`、`src/realtime/stomp.spec.ts`、`src/views/AccountView.spec.ts`、`src/stores/notifications.spec.ts`、`src/utils/markdown.spec.ts`、`src/utils/securityHeaders.spec.ts` | 57 个 Vitest 用例通过 |
+| E2E 拆分与清理 | `e2e/core-flow.spec.ts`、`e2e/documents.spec.ts`、`e2e/notifications.spec.ts`、`e2e/permissions.spec.ts`、`e2e/smoke.spec.ts`、`e2e/ux.spec.ts`；`e2e/support.ts` 的 cleanup fixture 在测试后 `finally` 中删除工作区 | 15/15 通过 |
+| E2E 401/角色/冲突/关联/通知/UX | 单次 401 触发刷新并重试；服务端撤销会话后实时连接失效并回登录；角色调整、VIEWER 只读与审计入口；文档冲突保留草稿并覆盖；任务评论抽屉关联/解除并实时同步另一客户端；通知超过 30 条加载更多、抽屉打开时实时刷新、已读失败提示；搜索/关联文档打开、文档中心实时刷新、404/403、键盘看板与 375/768/1440 响应式 | 通过 |
+| 覆盖率报告 | 后端 `./mvnw -Pcoverage clean verify`：192 个单元测试，JaCoCo 行覆盖率 75.35%；前端 `npm run test:coverage`：核心逻辑层行覆盖率 80.0%，门槛 70%；CI 上传两个 artifact | 已产出 |
+| 容器测试不可跳过 | CI `backend` job 扫描 `target/surefire-reports/*.txt`，出现 `Skipped: [1-9]` 即失败；本次全量 40 个容器用例 40/40 | 通过（CI 配置已更新，未在 GitHub 实跑） |
+
+### 14.2 P3 H01 回归清单（2026-12-14）
+
+| 问题 | 自动化证据 | 结果 |
+|---|---|---|
+| P3-01 通知类型与评论摘要 | `InvitationServiceTest`、`MemberServiceTest` 验证邀请接受/角色变更写 Outbox；`OutboxPublisherTest` 验证新类型映射与不广播任务 topic；集成用例验证 OWNER/被调角色者接收、操作者不接收、评论通知无 `excerpt`；`databaseConstraintsAndSoftDeleteAreEnforced` 校验数据库 `ck_notification_type` 含全部枚举值；V9 清理历史数据 | 单元/集成通过 |
+| P3-02 审计白名单与递归脱敏 | `AuditServiceTest`：action 白名单、未知 action 丢弃、Map/Iterable/数组/POJO 递归、敏感 key 变体、Bearer/凭证值脱敏、字符串截断 | 7 个用例通过 |
+| P3-04 删除幂等与失效通知 | 任务/项目/评论/文档 Service 单测覆盖条件删除 0 行返回 404；`NotificationServiceTest` 覆盖已删任务/评论跳过；集成用例覆盖并发双删只一次成功、审计/Outbox 各一条，以及任务删除后待投递 TASK/COMMENT 事件不生成通知 | 单元/集成通过 |
+| P3-05 归档项目只读 | `CommentServiceTest`、`DocumentServiceTest` 覆盖归档后评论删除/文档关联返回 409；集成用例覆盖归档/恢复；E2E 覆盖前端归档后隐藏编辑/评论输入/关联入口，恢复后重新可用 | 单元/集成/E2E 通过 |
+
+### 14.3 P3 H02 回归清单（2026-12-14）
+
+| 问题 | 自动化证据 | 结果 |
+|---|---|---|
+| P3-03 任务排序 | `TaskServiceTest.listSortUsesBusinessRankAndStableIdFallback` 校验默认/priority/status 排序 SQL；集成 `taskSortUsesBusinessOrderAndStableIdWithPagination` 校验并列优先级/状态分页无重复遗漏；默认排序保持 `position ASC, id ASC` | 通过 |
+| P3-06 任务-文档关联 | V11 为 `(workspace_id, document_id)` 加索引；`DocumentServiceTest` 校验 link/unlink 仅在影响行数 1 时写审计与 Outbox；集成 `taskDocumentLinkEventsAreBroadcastAndAuditOnlyOnRealChanges` 校验 STOMP 文档事件与重复操作幂等，`associationAndNotificationQueriesUseExpectedIndexes` 校验查询计划；E2E 双客户端实时关联；`task-document-orphan-report.sql` 提供监控 | 通过 |
+| P3-07 通知索引与前端 | V11 用户时间/未读部分索引，集成 EXPLAIN 校验；`notifications.spec.ts` 校验分页去重与停止加载；E2E 校验 >30 条可达、抽屉打开时实时刷新、markRead/markAll 失败提示；未读计数来自服务端 | 通过 |
+| P3-08 项目 owner 语义 | V10 回填并加非空、用户外键和 `owner_id = created_by` 约束；`databaseConstraintsAndSoftDeleteAreEnforced` 校验 API 创建后 owner/creator 相等，非法 owner（NULL、其他用户、不存在用户）均被数据库拒绝；迁移数 11 | 通过 |
+| P3-09 项目缓存边界 | 技术设计第 11 节改为实际 Redis Key 并明确项目缓存不实现、不纳入 MVP；不再把 `cache:project` Key 算作已实现能力 | 文档通过 |
+
+### 14.4 P3 H03 回归清单（2026-12-14）
+
+| 问题 | 自动化证据 | 结果 |
+|---|---|---|
+| P3-12 BCrypt 字节上限 | `Utf8ByteLength` Bean Validation + 服务层防线；`AuthControllerValidationTest` 覆盖 73 字节 ASCII、多字节超限注册、超限登录、字节内多字节注册；集成 `passwordOverBcryptByteLimitReturns400WithoutInternalDetails` 覆盖真实 HTTP、可注册/登录与不泄露内部异常；`AuthServiceTest` 覆盖服务层早拒绝 | 通过 |
+| P3-13 转让契约 | 技术设计 6.2.1/API 3.4/ADR-007 固化原 OWNER 固定 ADMIN、只接受 `userId`、非成员 404、自我转让 409；集成 `ownershipTransferUsesFixedAdminDemotionAndHiddenNonMember` 验证 HTTP 状态、角色、owner 与审计；既有并发转让用例保持通过 | 通过 |
+| P3-15 模块边界 | 引入 `archunit-junit5 1.3.0`；`ModuleBoundaryTest` 两条规则：Controller 不访问 Mapper、跨模块 Mapper 只允许 20 条存量清单；新增依赖会使构建失败 | 2 条规则通过 |
+| P3-16 XSS/CSP | `renderMarkdown` 统一 marked + DOMPurify；`markdown.spec.ts` 覆盖 script/onerror/iframe/form/javascript: 链接与安全链接；`securityHeaders.spec.ts` 校验 Nginx CSP、X-Content-Type-Options、X-Frame-Options、Referrer-Policy；文档页只保留一个经统一入口的 `v-html` | 通过 |
+
+### 14.5 P3 H04 回归清单（2026-12-15）
+
+| 问题 | 自动化/对照证据 | 结果 |
+|---|---|---|
+| P3-10 文档漂移 | 逐项校正：任务历史 API 对已删资源 404、内存 Presence 未实现、CSP 按实际放宽项描述、任务-文档查询路由与完整正文范围、README `mvnw test` 语义、测试计数、登出认证/幂等契约、历史阻塞表、k6 结果待复核提示；API/技术设计/ADR/ER/README/TESTING 同步 | 通过 |
+| P3-14 前端体验 | E2E：搜索结果与任务关联文档标题打开文档、文档中心收到其他客户端事件后刷新列表、404/403 页面、键盘 Alt+←/→ 移动任务、375/768/1440px 无页面横向溢出；`ux.spec.ts` 与 permissions/documents 用例通过；前端 57 tests、lint/typecheck/build 通过 | 通过 |
+| P3-17 前端分包预算 | Vite/Rolldown 拆分 Element Plus、Vue/Pinia/Router、Markdown vendor；入口 1,117.51 kB → 96.31 kB，Element Plus 989.48 kB vendor chunk；`npm run check:bundle` 校验入口/非 vendor 150 kB、Element Plus 1,000 kB 预算；构建无未知大包告警 | 通过（Element Plus 全量引入保留为后续技术债） |
+
+### 14.6 P3 H05 复核清单（2026-12-15）
+
+| 问题 | 自动化/对照证据 | 结果 |
+|---|---|---|
+| P3-18 k6 阈值与可重复性 | 隔离数据库 `perfdb_h05`、独立 Redis 6380、独立后端 8081 上重跑 5 分钟 20 VU：5,904 请求 / 0 失败 / 5,892 检查全部通过，k6 退出码 0；k6 v2.4.0 rate 阈值序列化误报由 `normalize-summary.mjs` 按 `value` 重算并在 `result.json.normalization` 留下原始标记；旧 `result-legacy-2026-12-14.json` 保留；默认搜索限流预检的 1 次 429 作为限流噪声证据保留 | 通过 |
+| P3-18 E2E 重跑/清理 | 连续两次完整 Playwright 运行均 15/15 通过；每次运行后开发库 `E2E %` 活跃工作区数均为 0；cleanup fixture 使用 try/finally，Playwright 启动配置提高认证限流；唯一测试账号因 MVP 无账号删除接口保留但不复用 | 通过（工作区无活跃残留） |
 
 ## 15. Definition of Done
 
@@ -407,7 +476,7 @@ Pull Request 至少执行：
 - [ ] 任务状态机和乐观锁有效。
 - [ ] 评论、通知及实时事件正常。
 - [ ] WebSocket 跨工作区订阅被阻止。
-- [ ] 删除资源后默认查询不可见，任务历史与审计仍可查。
+- [ ] 删除资源后默认查询不可见；任务历史行保留但 API 返回 404；审计按删除后授权规则可查。
 
 ### 文档与工程
 

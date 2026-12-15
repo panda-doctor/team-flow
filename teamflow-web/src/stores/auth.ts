@@ -1,12 +1,24 @@
-/** 认证状态：Access Token 与当前用户仅存内存，登出或刷新失败即清空。 */
+/** 认证状态：Pinia 只镜像 session 模块；Access Token 只存内存，登出或刷新失败即清空。 */
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
-import { http, setAccessToken } from '@/api/http'
+import { http } from '@/api/http'
+import { apiErrorMessage } from '@/api/errors'
+import {
+  applySession as publishSession,
+  clearSession as clearPublishedSession,
+  getSession,
+  refreshSession as refreshAccessToken,
+  subscribeSession,
+} from '@/api/session'
 import type { ApiEnvelope, AuthResponse, CurrentUser, LoginRequest, RegisterRequest } from '@/api/types'
 
 export const useAuthStore = defineStore('auth', () => {
-  const accessToken = ref<string | null>(null)
-  const currentUser = ref<CurrentUser | null>(null)
+  const session = ref(getSession())
+  subscribeSession((next) => {
+    session.value = next
+  })
+  const accessToken = computed(() => session.value?.token ?? null)
+  const currentUser = computed<CurrentUser | null>(() => session.value?.user ?? null)
   const loading = ref(false)
   const error = ref<string | null>(null)
   const initialized = ref(false)
@@ -14,15 +26,11 @@ export const useAuthStore = defineStore('auth', () => {
   const isAuthenticated = computed(() => accessToken.value !== null)
 
   function applySession(token: string, user: CurrentUser): void {
-    accessToken.value = token
-    currentUser.value = user
-    setAccessToken(token)
+    publishSession(token, user)
   }
 
   function clear(): void {
-    accessToken.value = null
-    currentUser.value = null
-    setAccessToken(null)
+    clearPublishedSession()
   }
 
   async function login(payload: LoginRequest): Promise<void> {
@@ -30,9 +38,9 @@ export const useAuthStore = defineStore('auth', () => {
     error.value = null
     try {
       const response = await http.post<ApiEnvelope<AuthResponse>>('/auth/login', payload)
-      applySession(response.data.data.accessToken, response.data.data.user)
+      publishSession(response.data.data.accessToken, response.data.data.user)
     } catch (cause) {
-      error.value = '登录失败，请检查邮箱与密码'
+      error.value = apiErrorMessage(cause, '登录失败，请检查邮箱与密码')
       throw cause
     } finally {
       loading.value = false
@@ -43,7 +51,7 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       await http.post('/auth/logout')
     } finally {
-      clear()
+      clearPublishedSession()
     }
   }
 
@@ -55,7 +63,7 @@ export const useAuthStore = defineStore('auth', () => {
       await http.post('/auth/register', payload)
       await login({ email: payload.email, password: payload.password })
     } catch (cause) {
-      error.value = '注册失败，邮箱可能已被使用或密码不符合要求'
+      error.value = apiErrorMessage(cause, '注册失败，邮箱可能已被使用或密码不符合要求')
       throw cause
     } finally {
       loading.value = false
@@ -71,11 +79,7 @@ export const useAuthStore = defineStore('auth', () => {
       return
     }
     try {
-      await http.get('/auth/csrf')
-      const response = await http.post<ApiEnvelope<AuthResponse>>('/auth/refresh', {})
-      applySession(response.data.data.accessToken, response.data.data.user)
-    } catch {
-      clear()
+      await refreshAccessToken()
     } finally {
       initialized.value = true
     }
@@ -83,13 +87,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   /** 强制用 Refresh Cookie 换新 Access Token；供 WebSocket 会话过期后静默续期。 */
   async function refreshSession(): Promise<void> {
-    try {
-      await http.get('/auth/csrf')
-      const response = await http.post<ApiEnvelope<AuthResponse>>('/auth/refresh', {})
-      applySession(response.data.data.accessToken, response.data.data.user)
-    } catch {
-      clear()
-    }
+    await refreshAccessToken()
   }
 
   return {

@@ -11,6 +11,9 @@ import com.teamflow.document.mapper.DocumentMapper;
 import com.teamflow.domain.enums.WorkspaceRole;
 import com.teamflow.member.entity.WorkspaceMemberEntity;
 import com.teamflow.outbox.OutboxService;
+import com.teamflow.project.entity.ProjectEntity;
+import com.teamflow.project.mapper.ProjectMapper;
+import com.teamflow.task.entity.TaskEntity;
 import com.teamflow.task.mapper.TaskMapper;
 import com.teamflow.workspace.security.WorkspaceAccess;
 import org.junit.jupiter.api.BeforeEach;
@@ -31,7 +34,9 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -47,12 +52,15 @@ class DocumentServiceTest {
     private AuditService auditService;
     @Mock
     private OutboxService outboxService;
+    @Mock
+    private ProjectMapper projectMapper;
 
     private DocumentService service;
 
     @BeforeEach
     void setUp() {
-        service = new DocumentService(documentMapper, taskMapper, access, auditService, outboxService);
+        service = new DocumentService(documentMapper, taskMapper, access, auditService, outboxService,
+                projectMapper);
     }
 
     @Test
@@ -87,7 +95,7 @@ class DocumentServiceTest {
 
     @Test
     void nonAuthorMemberCannotDeleteDocument() {
-        when(access.requireMember(1L, 5L)).thenReturn(member(5L, "MEMBER"));
+        when(access.requireAtLeast(1L, 5L, WorkspaceRole.MEMBER)).thenReturn(member(5L, "MEMBER"));
         when(documentMapper.findActive(1L, 10L)).thenReturn(Optional.of(document(10L, 2L)));
 
         BusinessException ex = assertThrows(BusinessException.class, () -> service.delete(1L, 10L, 5L));
@@ -97,14 +105,38 @@ class DocumentServiceTest {
     }
 
     @Test
+    void viewerAuthorCannotDeleteDocument() {
+        when(access.requireAtLeast(1L, 2L, WorkspaceRole.MEMBER))
+                .thenThrow(new BusinessException(ErrorCode.FORBIDDEN, "当前角色无法执行该操作"));
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.delete(1L, 10L, 2L));
+
+        assertEquals(ErrorCode.FORBIDDEN, ex.errorCode());
+        verify(documentMapper, never()).softDelete(anyLong(), anyLong());
+    }
+
+    @Test
     void authorCanDeleteOwnDocument() {
-        when(access.requireMember(1L, 2L)).thenReturn(member(2L, "MEMBER"));
+        when(access.requireAtLeast(1L, 2L, WorkspaceRole.MEMBER)).thenReturn(member(2L, "MEMBER"));
         when(documentMapper.findActive(1L, 10L)).thenReturn(Optional.of(document(10L, 2L)));
+        when(documentMapper.softDelete(1L, 10L)).thenReturn(1);
 
         service.delete(1L, 10L, 2L);
 
         verify(documentMapper).softDelete(1L, 10L);
         verify(auditService).record(eq(1L), eq(2L), eq("DOCUMENT_DELETED"), eq("DOCUMENT"), eq(10L), anyMap());
+    }
+
+    @Test
+    void deleteReturns404WhenConcurrentDeleteAlreadyWon() {
+        when(access.requireAtLeast(1L, 2L, WorkspaceRole.MEMBER)).thenReturn(member(2L, "MEMBER"));
+        when(documentMapper.findActive(1L, 10L)).thenReturn(Optional.of(document(10L, 2L)));
+        when(documentMapper.softDelete(1L, 10L)).thenReturn(0);
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.delete(1L, 10L, 2L));
+
+        assertEquals(ErrorCode.RESOURCE_NOT_FOUND, ex.errorCode());
+        verifyNoInteractions(auditService, outboxService);
     }
 
     @Test
@@ -121,13 +153,57 @@ class DocumentServiceTest {
     @Test
     void repeatedUnlinkIsIdempotent() {
         when(access.requireAtLeast(1L, 2L, WorkspaceRole.MEMBER)).thenReturn(member(2L, "MEMBER"));
-        when(taskMapper.findActive(1L, 20L)).thenReturn(Optional.of(new com.teamflow.task.entity.TaskEntity()));
+        when(taskMapper.findActive(1L, 20L)).thenReturn(Optional.of(task(20L, 30L)));
         when(documentMapper.findActive(1L, 10L)).thenReturn(Optional.of(document(10L, 2L)));
+        when(projectMapper.findActive(1L, 30L)).thenReturn(Optional.of(project("ACTIVE")));
         when(documentMapper.unlinkTaskDocument(1L, 20L, 10L)).thenReturn(0);
 
         service.unlink(1L, 20L, 10L, 2L);
 
         verify(documentMapper).unlinkTaskDocument(1L, 20L, 10L);
+        verifyNoInteractions(auditService, outboxService);
+    }
+
+    @Test
+    void linkAndUnlinkAuditOnlyWhenAssociationChanges() {
+        when(access.requireAtLeast(1L, 2L, WorkspaceRole.MEMBER)).thenReturn(member(2L, "MEMBER"));
+        when(taskMapper.findActive(1L, 20L)).thenReturn(Optional.of(task(20L, 30L)));
+        when(documentMapper.findActive(1L, 10L)).thenReturn(Optional.of(document(10L, 2L)));
+        when(projectMapper.findActive(1L, 30L)).thenReturn(Optional.of(project("ACTIVE")));
+        when(documentMapper.linkTaskDocument(1L, 20L, 10L)).thenReturn(1, 0);
+        when(documentMapper.unlinkTaskDocument(1L, 20L, 10L)).thenReturn(1, 0);
+
+        service.link(1L, 20L, 10L, 2L);
+        service.link(1L, 20L, 10L, 2L);
+        service.unlink(1L, 20L, 10L, 2L);
+        service.unlink(1L, 20L, 10L, 2L);
+
+        verify(auditService, times(1)).record(eq(1L), eq(2L), eq("TASK_DOCUMENT_LINKED"),
+                eq("TASK"), eq(20L), anyMap());
+        verify(auditService, times(1)).record(eq(1L), eq(2L), eq("TASK_DOCUMENT_UNLINKED"),
+                eq("TASK"), eq(20L), anyMap());
+        verify(outboxService, times(1)).append(eq("TASK_DOCUMENT_LINKED"), eq(1L), eq("DOCUMENT"),
+                eq(10L), eq(2L), eq(List.of()), anyMap());
+        verify(outboxService, times(1)).append(eq("TASK_DOCUMENT_UNLINKED"), eq(1L), eq("DOCUMENT"),
+                eq(10L), eq(2L), eq(List.of()), anyMap());
+    }
+
+    @Test
+    void archivedProjectRejectsLinkAndUnlink() {
+        when(access.requireAtLeast(1L, 2L, WorkspaceRole.MEMBER)).thenReturn(member(2L, "MEMBER"));
+        when(taskMapper.findActive(1L, 20L)).thenReturn(Optional.of(task(20L, 30L)));
+        when(documentMapper.findActive(1L, 10L)).thenReturn(Optional.of(document(10L, 2L)));
+        when(projectMapper.findActive(1L, 30L)).thenReturn(Optional.of(project("ARCHIVED")));
+
+        BusinessException linkError = assertThrows(BusinessException.class,
+                () -> service.link(1L, 20L, 10L, 2L));
+        assertEquals(ErrorCode.BUSINESS_CONFLICT, linkError.errorCode());
+        BusinessException unlinkError = assertThrows(BusinessException.class,
+                () -> service.unlink(1L, 20L, 10L, 2L));
+        assertEquals(ErrorCode.BUSINESS_CONFLICT, unlinkError.errorCode());
+
+        verify(documentMapper, never()).linkTaskDocument(anyLong(), anyLong(), anyLong());
+        verify(documentMapper, never()).unlinkTaskDocument(anyLong(), anyLong(), anyLong());
     }
 
     @Test
@@ -163,6 +239,23 @@ class DocumentServiceTest {
         document.setUpdatedAt(Instant.now());
         document.setVersion(0L);
         return document;
+    }
+
+    private static TaskEntity task(Long id, Long projectId) {
+        TaskEntity task = new TaskEntity();
+        task.setId(id);
+        task.setWorkspaceId(1L);
+        task.setProjectId(projectId);
+        task.setTitle("Doc task");
+        return task;
+    }
+
+    private static ProjectEntity project(String status) {
+        ProjectEntity project = new ProjectEntity();
+        project.setId(30L);
+        project.setWorkspaceId(1L);
+        project.setStatus(status);
+        return project;
     }
 
     private static WorkspaceMemberEntity member(Long userId, String role) {

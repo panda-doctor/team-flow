@@ -2,7 +2,7 @@
 
 > 文档版本：v1.0  
 > 状态：开发基线  
-> 更新日期：2026-12-13  
+> 更新日期：2026-12-15
 > 项目：TeamFlow——多租户团队协作与任务管理平台  
 > 配套文档：[API.md](./API.md)、[DEPLOYMENT.md](./DEPLOYMENT.md)、[TESTING.md](./TESTING.md)
 
@@ -129,6 +129,7 @@ Nginx
 - 单个 Spring Boot 应用承载核心业务模块。
 - 模块之间通过服务接口或明确的应用层事件协作。
 - Controller 不得直接跨模块调用 Mapper。
+- 跨模块只读 Mapper 访问处于冻结状态：`ModuleBoundaryTest` 用显式清单列出审计前的存量依赖，只允许减少，不允许新增。新增跨模块查询必须通过所属模块暴露的查询接口/门面，或在评审中批准共享读模型；Controller 不得访问任何 Mapper。
 - 不在 MVP 引入 Spring Cloud、服务注册中心、RabbitMQ、Kubernetes 或独立搜索集群。
 - 后续如需多实例部署，必须先补充 WebSocket Broker、在线状态和事件分发方案，再扩展实例数。
 
@@ -276,6 +277,7 @@ ALTER TABLE notifications
 - `position BIGINT NOT NULL`：同一项目、同一状态列内的排序值。
 - `version BIGINT NOT NULL DEFAULT 0`：乐观锁版本。
 - 看板读取按 `position ASC, id ASC` 排序。
+- 列表自定义排序经白名单映射：默认 `position ASC, id ASC`；`priority`/`status` 使用业务 rank 的 CASE 排序；自定义排序统一追加 `id ASC` 保证分页稳定。
 - 移动任务时在一个事务中校验工作区、项目、当前状态、目标状态和版本，再更新状态与位置。
 - 初始采用间隔整数排序，例如 1024、2048、3072；间隔不足时重排该列任务。
 
@@ -325,8 +327,14 @@ CREATE INDEX idx_task_board
 CREATE INDEX idx_task_assignee_due
   ON tasks (workspace_id, assignee_id, due_date);
 
-CREATE INDEX idx_notification_unread
-  ON notifications (workspace_id, user_id, created_at DESC)
+CREATE INDEX idx_task_documents_workspace_document
+  ON task_documents (workspace_id, document_id);
+
+CREATE INDEX idx_notification_user_time
+  ON notifications (user_id, created_at DESC, id DESC);
+
+CREATE INDEX idx_notification_user_unread
+  ON notifications (user_id, created_at DESC, id DESC)
   WHERE read_at IS NULL;
 
 CREATE INDEX idx_audit_workspace_time
@@ -387,17 +395,20 @@ MVP 统一采用软删除：业务资源删除只设置 `deleted_at`，不物理
 | tasks | 软删除；comments、task_history、task_documents 行保留 | 关联查询按任务可见性过滤 |
 | comments | 软删除（作者本人或 ADMIN 及以上） | 保留审计线索 |
 | documents | 软删除；task_documents 行保留 | 文档内容保留供审计 |
-| task_documents | 解除关联时物理删除 | 纯关联行，无审计价值 |
+| task_documents | 解除关联时物理删除；任务/文档软删除时保留并自动过滤 | V11 反向查询索引；孤儿关联由运维报表监控，MVP 不自动清理 |
 | task_history、audit_logs、outbox_events | 不删除 | 审计与事件投递依据 |
 
 规则：
 
-1. 所有业务查询默认附加 `deleted_at IS NULL`；只有审计、任务历史和后台修复查询可显式读取已删除数据。
+1. 所有业务查询默认附加 `deleted_at IS NULL`；只有审计（按删除后的显式授权规则）、后台修复/运维查询可显式读取已删除数据。`task_history` 行保留在数据库中供追溯，但任务历史 API 对已删除任务、项目或工作区返回 404。
 2. 唯一性按资源性质处理：复合外键目标（如 `workspace_members`）必须保留非部分唯一约束，成员被移除后重新邀请时复用原行并清除 `deleted_at`；非外键目标可使用部分唯一索引，例如待处理邀请见 5.2 的 `uk_invitation_pending`。
 3. 复合外键仍引用原行，已软删的成员、项目、任务不会破坏历史数据；但业务层加载资源时必须校验 `deleted_at IS NULL`，否则返回 404。
 4. 删除、级联删除、审计记录与 Outbox 事件必须在同一事务内完成。
-5. 幂等：对已删除资源再次执行删除返回 404，不视为成功。
-6. MVP 不提供恢复接口，`deleted_at` 仅保留供运维修复；恢复能力后续单独立项。
+5. 删除授权后以条件 UPDATE 的影响行数判定成功，0 行返回 404；并发重复删除只有一个请求成功，只产生一条审计与一条事件。
+6. 删除任务或评论后，待投递的 Outbox 事件在生成通知前复核任务/评论仍活跃，不生成指向已删资源的通知；事件本身仍正常完成投递记录。
+7. 幂等：对已删除资源再次执行删除返回 404，不视为成功。
+8. MVP 不提供恢复接口，`deleted_at` 仅保留供运维修复；恢复能力后续单独立项。
+9. 任务/文档软删除不物理清理 `task_documents`，读取按双方 `deleted_at` 过滤；反向查询走 V11 索引，容量由 `deploy/scripts/task-document-orphan-report.sql` 监控。
 
 ## 6. 认证与授权设计
 
@@ -405,12 +416,12 @@ MVP 统一采用软删除：业务资源删除只设置 `deleted_at`，不物理
 
 - Access Token：建议默认有效期 15 分钟，保存在前端内存。
 - Refresh Token：建议默认有效期 7 天，通过 HttpOnly、Secure Cookie 传递。
-- 密码使用 BCrypt 等安全密码编码器保存，禁止明文存储或写入日志。
+- 密码使用 BCrypt 等安全密码编码器保存，禁止明文存储或写入日志。注册/登录密码 UTF-8 字节数不得超过 72（BCrypt 上限）；注册同时限制 8–64 字符并通过 Bean Validation 在控制器前返回 400，服务层保留同样的边界防线，避免编码器异常落到 500。
 - Refresh Token 每次使用后轮换，旧令牌失效。
 - 使用令牌族标识检测旧 Refresh Token 重放；发生重放时按策略撤销对应令牌族。
 - `refresh_sessions` 持久化会话及令牌哈希，支持设备列表、单设备撤销和登出。
 - Cookie 写接口必须配置适当 SameSite 与 CSRF 防护策略。
-- Access Token 为 HS256 签名的 JWT，载荷只包含 `sub`（用户 ID）、`iss`、`iat`、`exp` 与展示用字段，密钥由 `JWT_SECRET` 注入且不少于 32 字节。
+- Access Token 为 HS256 签名的 JWT，载荷包含 `sub`（用户 ID）、`sid`（令牌族标识）、`iss`、`iat`、`exp` 与展示用字段；资源服务器每次校验令牌族仍有活跃会话且用户为 ACTIVE。密钥由 `JWT_SECRET` 注入且不少于 32 字节。
 - CSRF 只保护依赖 Cookie 的 `POST /api/auth/refresh` 与 `POST /api/auth/logout`；Bearer Token 请求不会被浏览器自动携带，不参与 CSRF。
 - 客户端通过 `GET /api/auth/csrf` 获取 CSRF Token（同时写入非 HttpOnly 的 `XSRF-TOKEN` Cookie），写请求需回传 `X-XSRF-TOKEN` 头。
 
@@ -430,17 +441,21 @@ MVP 使用固定工作区角色，不实现动态角色编辑器。
 
 具体到项目范围的权限还需校验资源归属与业务规则。MANAGER 的管理范围在 MVP 统一定义为当前工作区内的项目，不在不同接口中做不一致解释。
 
+`ARCHIVED` 项目只读：禁止创建/修改/移动任务、发表/删除评论、关联/解除任务-文档；仅允许 MANAGER 及以上删除任务用于清理。恢复 `ACTIVE` 后写操作恢复。该规则由服务端强制，前端只负责隐藏写入口。
+
+项目 `owner_id` 固定等于 `created_by`：由创建项目的当前用户在服务端同时写入，MVP 无项目负责人变更 API/UI，工作区所有权转让不改变项目所属关系。数据库以 `owner_id NOT NULL`、`fk_project_owner` 与 `ck_project_owner_creator` 约束固化；如未来需要独立指派项目负责人，必须新增迁移、权限规则、审计和 UI，而不是复用当前字段。
+
 #### 6.2.1 角色授予与所有权转让
 
 MVP 基线决策：
 
 1. 每个工作区有且只有一个 OWNER，`workspaces.owner_id` 必须与 `workspace_members.role = 'OWNER'` 指向同一用户。
 2. OWNER 不能被移除或降级；OWNER 不能移除自己，必须先完成所有权转让。
-3. 只有 OWNER 可以执行 `POST /api/workspaces/{workspaceId}/transfer-ownership`。转让必须在单个事务内完成：更新 `workspaces.owner_id`、将新 OWNER 的成员角色改为 `OWNER`、将原 OWNER 改为 `ADMIN` 或请求指定的其他角色，提交后失效双方权限缓存。
+3. 只有 OWNER 可以执行 `POST /api/workspaces/{workspaceId}/transfer-ownership`。转让统一先锁定工作区行，再在单个事务内：将原 OWNER 降为 `ADMIN`、将目标成员升为 `OWNER`、条件更新 `workspaces.owner_id`；成员变更使用期望角色条件更新，0 行返回 409。提交后失效双方权限缓存。
 4. ADMIN 可以授予或撤销 ADMIN、MANAGER、MEMBER、VIEWER，但不能授予 OWNER，也不能修改 OWNER 的角色。
 5. ADMIN 不能降级或移除其他 ADMIN；该操作只能由 OWNER 执行，避免管理员互相降级。
-6. 移除最后一个 OWNER、降级 OWNER，或把所有权转让给非本工作区成员时，必须拒绝并返回 409 `BUSINESS_CONFLICT`。
-7. 成员角色变更与成员移除统一经 `PermissionManager` 校验，并在事务提交后失效 `rbac:ws:{workspaceId}:user:{userId}` 缓存。
+6. 移除最后一个 OWNER、降级 OWNER 返回 409 `BUSINESS_CONFLICT`；把所有权转让给非本工作区成员按不可见资源返回 404 `RESOURCE_NOT_FOUND`，转让给自己返回 409。MVP 的转让请求只包含目标用户 `userId`，原 OWNER 固定降为 `ADMIN`，不支持请求指定其新角色。
+7. 成员角色变更与成员移除统一经 `WorkspaceAccess` 校验，并先锁定工作区行、再读取数据库最新成员行（不使用角色缓存作为授权事实）；提交后仍清理角色缓存。
 
 ### 6.3 权限执行
 
@@ -461,9 +476,15 @@ public TaskDto updateTask(Long workspaceId, Long taskId, UpdateTaskRequest reque
 }
 ```
 
-Redis 权限缓存只用于性能优化。成员角色变更、成员移除、工作区所有权转让后必须失效相应缓存。数据库复合外键是数据完整性防线，不代替应用层授权。
+角色缓存组件不参与授权判定：所有成员关系与角色检查直接读取数据库，避免撤销或降级后的缓存窗口。数据库复合外键是数据完整性防线，不代替应用层授权。成员角色变更、成员移除、工作区所有权转让后仍会清理缓存作为运维卫生。
 
 对外错误语义统一遵循 [API.md](./API.md)：未认证返回 401；已认证但角色权限不足且资源可见返回 403；资源不存在或跨工作区访问不可见返回 404。不得为隐藏租户信息把所有授权失败统一成 404。
+
+### 6.4 Markdown 富文本与浏览器安全
+
+- 后端按原样存储 Markdown，不执行或过滤 HTML；所有展示点必须在渲染时通过 `src/utils/markdown.ts` 的 `renderMarkdown`（marked + DOMPurify）消毒，禁止直接把 `marked.parse` 结果交给 `v-html`。新增渲染点或导出能力必须复用同一消毒边界并补恶意输入测试。
+- 消毒配置移除 `script`、`style`、`iframe`、`form` 及表单控件等标签与 `style` 属性；链接协议由 DOMPurify 的 URI 策略限制，`javascript:` 等不会保留为可点击链接。
+- Nginx 统一发送 CSP、`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY` 和 `Referrer-Policy`。CSP 只允许同源脚本；样式允许内联属性以满足组件库运行；图片来源允许同源、`data:`、`blob:` 和任意 HTTPS（保留 Markdown 远程图片）；连接来源允许同源以及 `ws:`/`wss:` scheme（WebSocket 兼容性）。图片与连接的范围是当前显式放宽项，新增外部来源或收紧策略必须经过评审并同步 CSP、配置测试与本文档。
 
 ## 7. 任务状态机与事务规则
 
@@ -516,6 +537,16 @@ MVP 使用 PostgreSQL Transactional Outbox，不引入 RabbitMQ。
 - 消费端或通知创建逻辑根据事件 ID 做幂等去重。
 - WebSocket 失败不回滚已经成功的业务事务。
 - 持久化通知和审计数据以数据库为准，前端重新连接后通过 REST 拉取快照。
+- 任务-文档关联仅在真正插入/删除时写 `TASK_DOCUMENT_LINKED` / `TASK_DOCUMENT_UNLINKED` 事件并广播到文档主题；重复 link/unlink 幂等，不重复写审计或事件。
+
+### 8.3 通知类型与接收人
+
+- `TASK_ASSIGNED`：任务创建/更新后通知被指派人；`TASK_STATUS_CHANGED`：通知任务负责人与创建者（不通知操作者）。
+- `COMMENT_ADDED`：通知任务负责人与创建者（不通知评论作者）；payload 只保留 `taskId`、`taskTitle`、`commentId` 与安全提示文案，不持久化评论正文或 `excerpt`。
+- `INVITATION_ACCEPTED`：通知工作区 OWNER 与邀请创建人（去重，不通知接受邀请的操作者）。
+- `MEMBER_ROLE_CHANGED`：通知被调整角色的成员本人（不通知执行变更的 ADMIN）。
+- 通知生成前复核接收者仍是活跃成员，并对任务/评论类通知复核目标资源仍活跃；删除后的待投递事件不产生新通知。V9 清理历史 `COMMENT_ADDED` 通知与待投递 Outbox 中的评论摘录。
+- 前端通知列表按 `user_id` 维度分页，每次加载 30 条并支持继续加载；抽屉打开时收到新通知事件会重新加载列表，抽屉关闭时只刷新未读数。通知查询使用 V11 的用户时间索引与用户未读部分索引。
 
 ## 9. WebSocket/STOMP 设计
 
@@ -530,7 +561,7 @@ MVP 使用 PostgreSQL Transactional Outbox，不引入 RabbitMQ。
 
 客户端发送：
 
-- `/app/workspaces/{workspaceId}/presence`（仅在实现对应受控消息时开放）
+- 当前不提供 `/app/workspaces/{workspaceId}/presence`；在线状态/Presence 不属于 MVP，若未来实现必须先补充受控消息、权限与共享状态设计。
 
 客户端不得直接向 `/topic/**` 或 `/queue/**` 广播。
 
@@ -539,14 +570,13 @@ MVP 使用 PostgreSQL Transactional Outbox，不引入 RabbitMQ。
 - CONNECT：从 STOMP CONNECT 帧读取并验证 JWT，建立 Principal。
 - SUBSCRIBE：验证当前用户对目标工作区及资源的访问权限。
 - SEND：只允许白名单 `/app/**` 目的地，并校验消息内容与工作区权限。
-- 断开连接后清理 MVP 内存 Presence。
 - 连接重建后前端重新请求当前项目/看板/通知快照。
 
 浏览器原生 WebSocket 握手不支持任意自定义请求头；本项目通过 STOMP CONNECT headers 传递访问令牌，不将 JWT 放入 URL 查询参数。
 
 ### 9.3 部署限制
 
-MVP 使用单实例消息 Broker 与内存 Presence。不得宣称支持多实例实时状态一致性。以后扩容到多实例时，需增加 Broker Relay 或其他共享消息机制，并将 Presence 迁移到 Redis 等共享存储。
+MVP 使用单实例消息 Broker，不实现内存或共享 Presence/在线状态。不得宣称支持多实例实时状态一致性。以后扩容到多实例时，需增加 Broker Relay 或其他共享消息机制；如需要在线状态，再单独设计并迁移到 Redis 等共享存储。
 
 ## 10. 文档搜索
 
@@ -554,9 +584,9 @@ MVP 使用单实例消息 Broker 与内存 Presence。不得宣称支持多实�
 
 以 PostgreSQL 为主要搜索存储，所有搜索 SQL 必须添加 `workspace_id` 过滤。根据检索验证采用以下能力组合：
 
-- GIN 索引支持选定的全文检索表达式。
-- `pg_trgm` 用于部分匹配和相似度搜索。
-- 对中文语料建立 POC，覆盖标题、正文、短词、连续中文、局部匹配及相似拼写。
+- 使用 `pg_trgm` GIN 索引支持部分匹配和相似度搜索；已移除未使用的 FTS 表达式索引（V6）。
+- 列表与搜索只投影前 1200 字符用于生成摘要，不把全文读入 API 响应；正文匹配仍在数据库内完成。
+- 对中文语料建立 POC，覆盖标题、正文、短词、连续中文、局部匹配及特殊字符；1–2 字查询在数据量大时可能退化为过滤扫描，不能承诺 GIN 加速。
 
 PostgreSQL `simple` 配置不等于完整中文分词方案，不能未经验证就承诺中文搜索效果。
 
@@ -566,31 +596,35 @@ PostgreSQL `simple` 配置不等于完整中文分词方案，不能未经验证
 
 ## 11. Redis 缓存与限流
 
-建议 Key：
+当前实现 Key：
 
 ```text
-rbac:ws:{workspaceId}:user:{userId}
-cache:project:{workspaceId}:{projectId}
-rate:auth:{scope}:ip:{ip}    # scope = register / login / refresh
-rate:user:{userId}
-presence:ws:{workspaceId}   # 仅未来多实例扩展时使用
+tf:member-role:{workspaceId}:{userId}    # MemberRoleCache；仅失效/观测，不参与授权事实
+rate:auth:{scope}:ip:{ip}                # scope = register / login / refresh
+rate:auth:{scope}:account:{sha256}       # 归一化账号 SHA-256
+rate:search:user:{userId}
 ```
 
 原则：
 
 - Redis 不作为核心业务数据的唯一存储。
 - 缓存 Key 包含工作区标识，避免不同租户缓存键混淆。
-- 权限修改后主动失效对应缓存。
-- 登录、刷新、搜索等敏感端点按用户或 IP 限流。
+- 授权事实始终来自数据库；角色缓存当前仅保留为可观测组件，不决定权限。
+- 登录、刷新、搜索等敏感端点按用户或 IP 限流；认证登录/注册同时按真实 IP 与归一化账号（SHA-256）维度计数。
+- 限流使用 Redis Lua 原子执行 INCR + TTL，并修复丢失的 TTL；Redis 不可用时退化为本机固定窗口，不放行无限流量。
 - 限流达到阈值返回 HTTP 429 和适当的 `Retry-After`。
+- 项目缓存 `cache:project:{workspaceId}:{projectId}` 在 MVP 中明确不实现，不把 Redis 配置或成员角色缓存算作项目缓存；项目查询直接读取 PostgreSQL。若未来性能画像证明需要，再单独评审 Key、TTL/jitter、更新/删除 afterCommit 失效、租户隔离、降级与完整测试，文档与实现同步前不得宣称已有缓存。
+- 内存 Presence 与未来多实例共享 Presence 也未在 MVP 实现；`presence:ws:*` 仅保留为未来扩展讨论，不写入当前 Key 清单。
 
 ## 12. 审计日志
 
 审计日志至少记录：`workspace_id`、`actor_id`、`action`、`resource_type`、`resource_id`、关键变更摘要、`trace_id`、`created_at`。
 
-审计范围包括成员角色变更、邀请接受/撤销、项目关键修改、任务状态和负责人变更、文档编辑及权限敏感操作。密码、Access Token、Refresh Token、Cookie、密钥等敏感信息不得写入审计或普通日志。
+审计范围包括工作区创建/修改/删除、成员角色变更、邀请创建/接受/撤销、项目关键修改、任务状态和负责人变更（字段 old/new）、文档编辑及权限敏感操作。访问令牌携带会话族标识 `sid`，登出/撤销/禁用后旧令牌在资源服务器校验时立即失效；历史通知按当前活跃成员与未删除工作区过滤。密码、Access Token、Refresh Token、Cookie、密钥等敏感信息不得写入审计或普通日志。
 
-审计记录与关键业务变更应在同一事务内持久化，避免主操作成功而审计记录意外丢失。审计查询必须检查工作区和角色权限。
+审计记录与关键业务变更应在同一事务内持久化，避免主操作成功而审计记录意外丢失。审计查询必须检查工作区和角色权限；已软删除工作区只允许最后一个 OWNER 通过显式授权查询，其他用户返回 404。
+
+审计 `changes` 采用 action 级字段白名单（未登记 action 丢弃全部字段），并递归处理嵌套 Map、Iterable、数组和 POJO：丢弃新的敏感 key 变体、脱敏 Bearer/JWT 或 `password=...` 等疑似凭证值，限制嵌套深度、集合规模与字符串长度。审计写入不在业务事务之外补记。
 
 ## 13. 统一工程规范
 
@@ -613,6 +647,19 @@ MVP 采用请求级关联 ID，不引入分布式链路追踪依赖：
 - 响应体固定返回 `traceId`，同时通过响应头 `X-Request-Id` 返回。
 - `audit_logs.trace_id` 与请求 `traceId` 一致，便于关联排查。
 - 需要跨服务链路、Span 与上下文传播时，再引入 Micrometer Tracing 或 OpenTelemetry；该变更必须同步更新本文档第 2 节与 [DEPLOYMENT.md](./DEPLOYMENT.md)。
+
+### 13.2 前端构建与路由分包
+
+- 业务路由均按需加载；构建通过 Rolldown code splitting 将 Element Plus、Vue/Pinia/Router、Markdown 依赖拆为独立 vendor chunk，应用入口与路由 chunk 保持独立。
+- 预算（minified JS）：入口与其余非 vendor chunk 均不超过 150 kB，Element Plus vendor chunk 不超过 1,000 kB；`npm run build && npm run check:bundle` 实际检查 dist。当前入口约 96 kB，Element Plus 约 989 kB，Markdown 约 88 kB；Element Plus 仍通过全量 `app.use` 引入，是明确记录的后续优化项，不通过只调高告警阈值假装解决。
+- 新增构建产物或更改拆分规则必须重新运行构建和预算检查，并同步本节的数字与预算。
+
+### 13.3 前端交互与可访问性
+
+- 未知路由渲染 404 页面；页面加载遇到 403/404 跳转专用 `/403`、`/404` 页面并保留返回入口；其他 API 错误留在当前页展示错误与重试，不把全部错误统一重定向。审计页对无权限用户展示 403 页面。
+- 文档搜索结果和任务关联文档标题通过 `?documentId=` 打开文档中心对应文档。文档中心监听 `/topic/workspaces/{id}/documents`，文档列表实时刷新；当前文档被远端更新时，查看态无脏数据才自动重载，编辑中的本地草稿保留并提示，删除事件对未保存草稿同样不覆盖。
+- 看板任务卡片可聚焦（`tabindex=0`）、有键盘快捷键提示，`Alt+←/→` 移动到相邻状态列；拖拽结束或取消时清理拖拽状态。列/任务列表提供 ARIA 分组与列表角色，保留编辑、评论、历史、删除按钮的键盘可达性。
+- 看板在窄屏横向滚动而非撑破页面；`.page` 扩至 1200px，全局 768/480px 断点收敛内边距与头部布局。E2E 覆盖 375/768/1440px 页面无横向溢出、375px 看板可横向滚动。
 
 ## 14. 非目标
 

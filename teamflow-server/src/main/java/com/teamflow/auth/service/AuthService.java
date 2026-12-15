@@ -13,6 +13,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
 /**
@@ -21,6 +22,8 @@ import java.util.Locale;
  */
 @Service
 public class AuthService {
+
+    private static final int BCRYPT_MAX_BYTES = 72;
 
     private final UserMapper userMapper;
     private final PasswordEncoder passwordEncoder;
@@ -37,6 +40,7 @@ public class AuthService {
 
     @Transactional
     public UserProfileDto register(RegisterRequest request) {
+        requireBcryptCompatiblePassword(request.password());
         String email = normalizeEmail(request.email());
         if (userMapper.findByEmail(email).isPresent()) {
             throw new BusinessException(ErrorCode.BUSINESS_CONFLICT, "该邮箱已注册");
@@ -56,6 +60,7 @@ public class AuthService {
 
     @Transactional
     public AuthResult login(LoginRequest request, String userAgent, String ipAddress) {
+        requireBcryptCompatiblePassword(request.password());
         UserEntity user = userMapper.findByEmail(normalizeEmail(request.email())).orElse(null);
         if (user == null || !passwordEncoder.matches(request.password(), user.getPasswordHash())) {
             throw new BusinessException(ErrorCode.UNAUTHENTICATED, "邮箱或密码错误");
@@ -64,7 +69,7 @@ public class AuthService {
 
         RefreshTokenService.IssuedRefreshToken refreshToken =
                 refreshTokenService.issue(user.getId(), userAgent, ipAddress);
-        String accessToken = accessTokenService.issue(user);
+        String accessToken = accessTokenService.issue(user, refreshToken.tokenFamily());
         return new AuthResult(accessToken, accessTokenService.accessTtlSeconds(),
                 UserProfileDto.from(user), refreshToken.rawToken());
     }
@@ -76,7 +81,7 @@ public class AuthService {
         UserEntity user = userMapper.findById(rotated.userId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHENTICATED, "会话已失效"));
         requireActive(user);
-        String accessToken = accessTokenService.issue(user);
+        String accessToken = accessTokenService.issue(user, rotated.tokenFamily());
         return new AuthResult(accessToken, accessTokenService.accessTtlSeconds(),
                 UserProfileDto.from(user), rotated.rawToken());
     }
@@ -88,6 +93,12 @@ public class AuthService {
     private static void requireActive(UserEntity user) {
         if (!UserStatus.ACTIVE.name().equals(user.getStatus())) {
             throw new BusinessException(ErrorCode.FORBIDDEN, "账号已被禁用");
+        }
+    }
+
+    private static void requireBcryptCompatiblePassword(String password) {
+        if (password != null && password.getBytes(StandardCharsets.UTF_8).length > BCRYPT_MAX_BYTES) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "密码不能超过 72 字节");
         }
     }
 

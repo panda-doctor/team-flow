@@ -2,10 +2,13 @@
 // 文档中心：列表 + Markdown 编辑/预览 + 新建/保存/删除；VIEWER 只读。
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router'
-import { marked } from 'marked'
-import DOMPurify from 'dompurify'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { renderMarkdown } from '@/utils/markdown'
 import { useWorkspaceStore } from '@/stores/workspace'
+import { useAuthStore } from '@/stores/auth'
+import { apiErrorMessage, toApiError } from '@/api/errors'
+import { onDocumentEvent } from '@/realtime/stomp'
+import { canManageProjects } from '@/api/workspaces'
 import {
   createDocument,
   deleteDocument,
@@ -18,9 +21,16 @@ import {
 
 const route = useRoute()
 const workspaceStore = useWorkspaceStore()
+const auth = useAuthStore()
 
 const workspaceId = computed(() => Number(route.params.workspaceId))
 const canEdit = computed(() => workspaceStore.current?.role !== undefined && workspaceStore.current?.role !== 'VIEWER')
+const canDeleteSelected = computed(() => {
+  if (!selected.value) {
+    return false
+  }
+  return selected.value.createdBy === auth.currentUser?.id || canManageProjects(workspaceStore.current?.role)
+})
 
 const documents = ref<DocumentSummary[]>([])
 const total = ref(0)
@@ -33,24 +43,38 @@ const selected = ref<DocumentItem | null>(null)
 const mode = ref<'view' | 'edit' | 'create'>('view')
 const form = reactive({ title: '', contentMd: '' })
 const saved = reactive({ title: '', contentMd: '' })
+const conflict = ref<DocumentItem | null>(null)
 
 const isDirty = computed(() =>
   mode.value !== 'view' && (form.title !== saved.title || form.contentMd !== saved.contentMd))
 
-const previewHtml = computed(() => DOMPurify.sanitize(marked.parse(form.contentMd || '') as string))
+const previewHtml = computed(() => renderMarkdown(form.contentMd || ''))
+
+async function refreshList(): Promise<void> {
+  const data = await listDocuments(workspaceId.value, page.value, size)
+  documents.value = data.items
+  total.value = data.total
+}
 
 async function load(): Promise<void> {
   loading.value = true
   try {
-    const data = await listDocuments(workspaceId.value, page.value, size)
-    documents.value = data.items
-    total.value = data.total
+    await refreshList()
     await workspaceStore.ensureLoaded(workspaceId.value)
-  } catch {
-    ElMessage.error('加载文档失败')
+  } catch (error) {
+    ElMessage.error(apiErrorMessage(error, '加载文档失败'))
   } finally {
     loading.value = false
   }
+}
+
+function applyDocument(detail: DocumentItem): void {
+  selected.value = detail
+  form.title = detail.title
+  form.contentMd = detail.contentMd
+  Object.assign(saved, { title: detail.title, contentMd: detail.contentMd })
+  mode.value = 'view'
+  conflict.value = null
 }
 
 async function selectDocument(document: DocumentSummary): Promise<void> {
@@ -58,14 +82,72 @@ async function selectDocument(document: DocumentSummary): Promise<void> {
     return
   }
   try {
-    const detail = await getDocument(workspaceId.value, document.id)
-    selected.value = detail
-    form.title = detail.title
-    form.contentMd = detail.contentMd
-    Object.assign(saved, { title: detail.title, contentMd: detail.contentMd })
+    applyDocument(await getDocument(workspaceId.value, document.id))
+  } catch (error) {
+    ElMessage.error(apiErrorMessage(error, '加载文档失败'))
+  }
+}
+
+async function openRequestedDocument(): Promise<void> {
+  const raw = route.query.documentId
+  const id = typeof raw === 'string' ? Number(raw) : NaN
+  if (!Number.isInteger(id) || id <= 0 || selected.value?.id === id) {
+    return
+  }
+  try {
+    applyDocument(await getDocument(workspaceId.value, id))
+  } catch (error) {
+    ElMessage.error(apiErrorMessage(error, '文档不存在或已不可见'))
+  }
+}
+
+function reloadSelectedAfterRemoteUpdate(id: number): void {
+  void getDocument(workspaceId.value, id).then((detail) => {
+    if (selected.value?.id === id && mode.value === 'view' && !isDirty.value) {
+      applyDocument(detail)
+    }
+  }).catch((error) => {
+    if (toApiError(error).status === 404) {
+      selected.value = null
+      form.title = ''
+      form.contentMd = ''
+      Object.assign(saved, { title: '', contentMd: '' })
+      mode.value = 'view'
+      conflict.value = null
+    }
+  })
+}
+
+function handleDocumentEvent(payload: Record<string, unknown>): void {
+  const type = typeof payload.type === 'string' ? payload.type : ''
+  if (!type.startsWith('DOCUMENT_')) {
+    return
+  }
+  void refreshList().catch(() => {
+    // 实时刷新列表失败不打断当前编辑，下一次打开或重试会重新拉取快照
+  })
+  const resourceId = typeof payload.resourceId === 'number' ? payload.resourceId : null
+  if (resourceId === null || selected.value?.id !== resourceId) {
+    return
+  }
+  if (type === 'DOCUMENT_DELETED') {
+    if (isDirty.value) {
+      ElMessage.warning('当前文档已被删除，本地未保存内容仍保留')
+      return
+    }
+    selected.value = null
+    form.title = ''
+    form.contentMd = ''
+    Object.assign(saved, { title: '', contentMd: '' })
     mode.value = 'view'
-  } catch {
-    ElMessage.error('加载文档失败')
+    conflict.value = null
+    ElMessage.warning('当前文档已被删除')
+    return
+  }
+  if (mode.value === 'view' && !isDirty.value) {
+    reloadSelectedAfterRemoteUpdate(resourceId)
+  } else {
+    ElMessage.warning('当前文档已被其他成员更新，本地未保存内容已保留')
   }
 }
 
@@ -77,12 +159,14 @@ async function startCreate(): Promise<void> {
   form.title = ''
   form.contentMd = ''
   Object.assign(saved, { title: '', contentMd: '' })
+  conflict.value = null
   mode.value = 'create'
 }
 
 function startEdit(): void {
   if (selected.value) {
     Object.assign(saved, { title: form.title, contentMd: form.contentMd })
+    conflict.value = null
     mode.value = 'edit'
   }
 }
@@ -119,6 +203,7 @@ async function save(): Promise<void> {
       })
       selected.value = created
       Object.assign(saved, { title: created.title, contentMd: created.contentMd })
+      conflict.value = null
       mode.value = 'view'
       ElMessage.success('文档已创建')
     } else if (selected.value) {
@@ -129,22 +214,22 @@ async function save(): Promise<void> {
       })
       selected.value = updated
       Object.assign(saved, { title: updated.title, contentMd: updated.contentMd })
+      conflict.value = null
       mode.value = 'view'
       ElMessage.success('文档已保存')
     }
     await load()
   } catch (error) {
-    const status = (error as { response?: { status?: number } }).response?.status
-    if (status === 409 && selected.value) {
-      const latest = await getDocument(workspaceId.value, selected.value.id)
-      selected.value = latest
-      form.title = latest.title
-      form.contentMd = latest.contentMd
-      Object.assign(saved, { title: latest.title, contentMd: latest.contentMd })
-      mode.value = 'view'
-      ElMessage.error('文档已被其他人修改，已加载最新版本，请重新编辑')
+    if (toApiError(error).status === 409 && selected.value) {
+      try {
+        conflict.value = await getDocument(workspaceId.value, selected.value.id)
+        // 不覆盖 form/saved：本地草稿必须保留，由用户明确选择加载最新或覆盖保存。
+        ElMessage.error('文档已被其他人修改，本地草稿已保留')
+      } catch (refreshError) {
+        ElMessage.error(apiErrorMessage(refreshError, '获取最新文档失败'))
+      }
     } else {
-      ElMessage.error('保存失败，可能需要 MEMBER 及以上角色')
+      ElMessage.error(apiErrorMessage(error, '保存失败，可能需要 MEMBER 及以上角色'))
     }
   } finally {
     saving.value = false
@@ -168,8 +253,50 @@ async function remove(): Promise<void> {
     mode.value = 'view'
     ElMessage.success('文档已删除')
     await load()
-  } catch {
-    ElMessage.error('删除失败，只有作者或 MANAGER 及以上可以删除')
+  } catch (error) {
+    ElMessage.error(apiErrorMessage(error, '删除失败，只有作者或 MANAGER 及以上可以删除'))
+  }
+}
+
+async function loadLatestVersion(): Promise<void> {
+  if (!conflict.value) {
+    return
+  }
+  selected.value = conflict.value
+  form.title = conflict.value.title
+  form.contentMd = conflict.value.contentMd
+  Object.assign(saved, { title: conflict.value.title, contentMd: conflict.value.contentMd })
+  conflict.value = null
+  mode.value = 'view'
+  ElMessage.info('已加载最新版本')
+}
+
+async function overwriteWithLocalDraft(): Promise<void> {
+  if (!conflict.value || !selected.value) {
+    return
+  }
+  saving.value = true
+  try {
+    const updated = await updateDocument(workspaceId.value, selected.value.id, {
+      title: form.title.trim(),
+      contentMd: form.contentMd,
+      version: conflict.value.version,
+    })
+    selected.value = updated
+    Object.assign(saved, { title: updated.title, contentMd: updated.contentMd })
+    conflict.value = null
+    mode.value = 'view'
+    ElMessage.success('已用本地草稿保存')
+    await load()
+  } catch (error) {
+    if (toApiError(error).status === 409) {
+      conflict.value = await getDocument(workspaceId.value, selected.value.id).catch(() => conflict.value)
+      ElMessage.error('文档再次被修改，本地草稿仍保留，请重新选择')
+    } else {
+      ElMessage.error(apiErrorMessage(error, '保存失败'))
+    }
+  } finally {
+    saving.value = false
   }
 }
 
@@ -178,6 +305,7 @@ watch(workspaceId, () => {
   page.value = 0
   mode.value = 'view'
   documents.value = []
+  conflict.value = null
   form.title = ''
   form.contentMd = ''
   Object.assign(saved, { title: '', contentMd: '' })
@@ -206,10 +334,13 @@ onBeforeRouteUpdate(async () => {
 
 onMounted(() => {
   window.addEventListener('beforeunload', handleBeforeUnload)
-  void load()
+  void load().then(openRequestedDocument)
 })
 
+const offDocumentEvent = onDocumentEvent(handleDocumentEvent)
+
 onBeforeUnmount(() => {
+  offDocumentEvent()
   window.removeEventListener('beforeunload', handleBeforeUnload)
 })
 </script>
@@ -262,10 +393,22 @@ onBeforeUnmount(() => {
                 <el-button v-if="mode === 'view'" @click="startEdit">编辑</el-button>
                 <el-button v-if="mode !== 'view'" type="primary" :loading="saving" @click="save">保存</el-button>
                 <el-button v-if="mode !== 'view'" @click="cancelEdit">取消</el-button>
-                <el-button v-if="mode === 'view' && selected" type="danger" plain @click="remove">删除</el-button>
+                <el-button v-if="mode === 'view' && selected && canDeleteSelected" type="danger" plain @click="remove">
+                  删除
+                </el-button>
               </template>
             </div>
           </div>
+
+          <el-alert v-if="conflict" type="warning" :closable="false" class="conflict-alert">
+            <div class="conflict-row">
+              <span>文档已被其他人修改。你的本地草稿仍保留，可选择加载最新版本或以本地草稿覆盖保存。</span>
+              <el-button size="small" @click="loadLatestVersion">加载最新版本</el-button>
+              <el-button size="small" type="primary" :loading="saving" @click="overwriteWithLocalDraft">
+                用本地草稿覆盖
+              </el-button>
+            </div>
+          </el-alert>
 
           <el-input
             v-if="mode !== 'view'"
@@ -350,6 +493,17 @@ onBeforeUnmount(() => {
 
 .preview {
   line-height: 1.7;
+}
+
+.conflict-alert {
+  margin-bottom: 12px;
+}
+
+.conflict-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 
 .preview :deep(pre) {

@@ -17,6 +17,8 @@ public class OutboxEventEntity {
     private Instant nextAttemptAt;
     private Instant publishedAt;
     private Instant createdAt;
+    private UUID leaseToken;
+    private String lastError;
 
     public Long getId() {
         return id;
@@ -104,5 +106,21 @@ public class OutboxEventEntity {
 
     public void setCreatedAt(Instant createdAt) {
         this.createdAt = createdAt;
+    }
+
+    public UUID getLeaseToken() {
+        return leaseToken;
+    }
+
+    public void setLeaseToken(UUID leaseToken) {
+        this.leaseToken = leaseToken;
+    }
+
+    public String getLastError() {
+        return lastError;
+    }
+
+    public void setLastError(String lastError) {
+        this.lastError = lastError;
     }
 }

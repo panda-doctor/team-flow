@@ -13,8 +13,8 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * 工作区成员角色缓存：Key 强制包含 workspaceId，TTL 兜底；
- * Redis 不可用时退化为直接查库，缓存异常不影响权限判断。
+ * 角色缓存组件（非授权事实来源）：授权路径已全部回源数据库，本缓存仅保留用于运维/兼容观察；
+ * Key 仍强制包含 workspaceId，Redis 不可用时不影响任何权限判断。
  */
 @Component
 public class MemberRoleCache {

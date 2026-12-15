@@ -17,6 +17,7 @@ import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -30,16 +31,18 @@ class AccessTokenServiceTest {
             "teamflow", SECRET, Duration.ofMinutes(15), Duration.ofDays(7));
     private final JwtConfig config = new JwtConfig();
     private final JwtEncoder encoder = config.jwtEncoder(properties);
-    private final JwtDecoder decoder = config.jwtDecoder(properties);
+    private final JwtDecoder decoder = config.jwtDecoderWithoutSessionValidation(properties);
     private final AccessTokenService service = new AccessTokenService(encoder, properties);
 
     @Test
     void issuedTokenCarriesSubjectIssuerAndEmail() {
-        Jwt jwt = decoder.decode(service.issue(user()));
+        UUID family = UUID.randomUUID();
+        Jwt jwt = decoder.decode(service.issue(user(), family));
 
         assertEquals("42", jwt.getSubject());
         assertEquals("teamflow", jwt.getClaimAsString("iss"));
         assertEquals("alice@example.com", jwt.getClaimAsString("email"));
+        assertEquals(family.toString(), jwt.getClaimAsString("sid"));
         assertEquals(900L, service.accessTtlSeconds());
     }
 
@@ -47,7 +50,8 @@ class AccessTokenServiceTest {
     void rejectsTokenSignedWithAnotherSecret() {
         JwtProperties other = new JwtProperties(
                 "teamflow", "another-secret-another-secret-another-secret", Duration.ofMinutes(15), Duration.ofDays(7));
-        String forged = new AccessTokenService(config.jwtEncoder(other), other).issue(user());
+        String forged = new AccessTokenService(config.jwtEncoder(other), other)
+                .issue(user(), UUID.randomUUID());
 
         assertThrows(JwtException.class, () -> decoder.decode(forged));
     }
@@ -56,7 +60,8 @@ class AccessTokenServiceTest {
     void rejectsExpiredToken() {
         JwtProperties shortLived = new JwtProperties(
                 "teamflow", SECRET, Duration.ofMillis(50), Duration.ofDays(7));
-        String token = new AccessTokenService(config.jwtEncoder(shortLived), shortLived).issue(user());
+        String token = new AccessTokenService(config.jwtEncoder(shortLived), shortLived)
+                .issue(user(), UUID.randomUUID());
         // 生产解码器保留默认 60s 时钟偏移容忍；这里用零偏移解码器验证过期本身会被拒绝
         NimbusJwtDecoder strictDecoder = NimbusJwtDecoder
                 .withSecretKey(new SecretKeySpec(SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA256"))
@@ -74,7 +79,8 @@ class AccessTokenServiceTest {
     void rejectsTokenFromAnotherIssuer() {
         JwtProperties otherIssuer = new JwtProperties(
                 "other-issuer", SECRET, Duration.ofMinutes(15), Duration.ofDays(7));
-        String token = new AccessTokenService(config.jwtEncoder(otherIssuer), otherIssuer).issue(user());
+        String token = new AccessTokenService(config.jwtEncoder(otherIssuer), otherIssuer)
+                .issue(user(), UUID.randomUUID());
 
         assertThrows(JwtException.class, () -> decoder.decode(token));
     }

@@ -101,9 +101,40 @@ class RefreshTokenServiceTest {
         RefreshTokenService.RotatedSession rotated = service.rotate("old-token", "ua", "127.0.0.1");
 
         assertEquals(7L, rotated.userId());
+        assertEquals(family, rotated.tokenFamily());
         assertNotEquals("old-token", rotated.rawToken());
         verify(sessionMapper).insert(org.mockito.ArgumentMatchers.argThat(session ->
                 family.equals(session.getTokenFamily()) && session.getTokenHash() != null));
+    }
+
+    @Test
+    void concurrentLoserDoesNotRevokeRecentlyRotatedFamily() {
+        UUID family = UUID.randomUUID();
+        RefreshSessionEntity active = session(7L, family, Instant.now().plusSeconds(60), null);
+        RefreshSessionEntity recentlyConsumed = session(7L, family, Instant.now().plusSeconds(60), Instant.now());
+        recentlyConsumed.setLastUsedAt(Instant.now());
+        when(sessionMapper.findByTokenHash(any()))
+                .thenReturn(Optional.of(active), Optional.of(recentlyConsumed));
+        when(sessionMapper.hasActiveInFamily(org.mockito.ArgumentMatchers.eq(family), any())).thenReturn(true);
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.rotate("raw", "ua", null));
+
+        assertEquals(ErrorCode.UNAUTHENTICATED, ex.errorCode());
+        verify(sessionRevocationService, never()).revokeFamily(family);
+        verify(sessionMapper, never()).consume(anyLong());
+    }
+
+    @Test
+    void oldReplayOutsideGraceWindowStillRevokesFamily() {
+        UUID family = UUID.randomUUID();
+        RefreshSessionEntity expiredUse = session(7L, family, Instant.now().plusSeconds(60), Instant.now().minusSeconds(60));
+        expiredUse.setLastUsedAt(Instant.now().minusSeconds(60));
+        when(sessionMapper.findByTokenHash(any())).thenReturn(Optional.of(expiredUse));
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.rotate("raw", "ua", null));
+
+        assertEquals(ErrorCode.UNAUTHENTICATED, ex.errorCode());
+        verify(sessionRevocationService).revokeFamily(family);
     }
 
     private static RefreshSessionEntity session(Long id, UUID family, Instant expiresAt, Instant revokedAt) {
