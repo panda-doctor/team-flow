@@ -7,11 +7,11 @@ import com.teamflow.common.paging.PageQuery;
 import com.teamflow.domain.enums.TaskPriority;
 import com.teamflow.domain.enums.TaskStatus;
 import com.teamflow.domain.enums.WorkspaceRole;
+import com.teamflow.member.api.MemberModuleApi;
 import com.teamflow.member.entity.WorkspaceMemberEntity;
-import com.teamflow.member.mapper.WorkspaceMemberMapper;
 import com.teamflow.outbox.OutboxService;
+import com.teamflow.project.api.ProjectModuleApi;
 import com.teamflow.project.entity.ProjectEntity;
-import com.teamflow.project.mapper.ProjectMapper;
 import com.teamflow.task.dto.CreateTaskRequest;
 import com.teamflow.task.dto.MoveTaskRequest;
 import com.teamflow.task.dto.TaskDto;
@@ -56,9 +56,9 @@ class TaskServiceTest {
     @Mock
     private TaskHistoryMapper historyMapper;
     @Mock
-    private ProjectMapper projectMapper;
+    private ProjectModuleApi projectApi;
     @Mock
-    private WorkspaceMemberMapper memberMapper;
+    private MemberModuleApi memberApi;
     @Mock
     private WorkspaceAccess access;
     @Mock
@@ -70,14 +70,14 @@ class TaskServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new TaskService(taskMapper, historyMapper, projectMapper, memberMapper, access, outboxService,
+        service = new TaskService(taskMapper, historyMapper, projectApi, memberApi, access, outboxService,
                 auditService);
     }
 
     @Test
     void createRejectsArchivedProject() {
         when(access.requireAtLeast(1L, 2L, WorkspaceRole.MEMBER)).thenReturn(member(2L, WorkspaceRole.MEMBER));
-        when(projectMapper.findActiveForShare(1L, 10L)).thenReturn(Optional.of(project("ARCHIVED")));
+        when(projectApi.findActiveForShare(1L, 10L)).thenReturn(Optional.of(project("ARCHIVED")));
 
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> service.create(1L, 10L, 2L, new CreateTaskRequest("Task", null, null, null, null)));
@@ -89,7 +89,7 @@ class TaskServiceTest {
     @Test
     void listSortUsesBusinessRankAndStableIdFallback() {
         when(access.requireMember(1L, 2L)).thenReturn(member(2L, WorkspaceRole.MEMBER));
-        when(projectMapper.findActive(1L, 10L)).thenReturn(Optional.of(project("ACTIVE")));
+        when(projectApi.findActive(1L, 10L)).thenReturn(Optional.of(project("ACTIVE")));
         when(taskMapper.findPage(eq(1L), eq(10L), isNull(), isNull(), isNull(),
                 anyString(), eq(20), eq(0L))).thenReturn(List.of());
 
@@ -112,8 +112,8 @@ class TaskServiceTest {
     @Test
     void createRejectsAssigneeOutsideWorkspace() {
         when(access.requireAtLeast(1L, 2L, WorkspaceRole.MEMBER)).thenReturn(member(2L, WorkspaceRole.MEMBER));
-        when(projectMapper.findActiveForShare(1L, 10L)).thenReturn(Optional.of(project("ACTIVE")));
-        when(memberMapper.findActive(1L, 99L)).thenReturn(Optional.empty());
+        when(projectApi.findActiveForShare(1L, 10L)).thenReturn(Optional.of(project("ACTIVE")));
+        when(memberApi.findActive(1L, 99L)).thenReturn(Optional.empty());
 
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> service.create(1L, 10L, 2L, new CreateTaskRequest("Task", null, null, 99L, null)));
@@ -124,7 +124,7 @@ class TaskServiceTest {
     @Test
     void createPlacesTaskAtEndOfTodoColumn() {
         when(access.requireAtLeast(1L, 2L, WorkspaceRole.MEMBER)).thenReturn(member(2L, WorkspaceRole.MEMBER));
-        when(projectMapper.findActiveForShare(1L, 10L)).thenReturn(Optional.of(project("ACTIVE")));
+        when(projectApi.findActiveForShare(1L, 10L)).thenReturn(Optional.of(project("ACTIVE")));
         when(taskMapper.maxPosition(1L, 10L, "TODO")).thenReturn(2048L);
         when(taskMapper.insert(any())).thenAnswer(invocation -> {
             TaskEntity entity = invocation.getArgument(0);
@@ -145,7 +145,7 @@ class TaskServiceTest {
     void updateMapsVersionMismatchTo409() {
         when(access.requireAtLeast(1L, 2L, WorkspaceRole.MEMBER)).thenReturn(member(2L, WorkspaceRole.MEMBER));
         when(taskMapper.findActive(1L, 100L)).thenReturn(Optional.of(task(100L, "TODO", 3L, 1024L)));
-        when(projectMapper.findActiveForShare(1L, 10L)).thenReturn(Optional.of(project("ACTIVE")));
+        when(projectApi.findActiveForShare(1L, 10L)).thenReturn(Optional.of(project("ACTIVE")));
         when(taskMapper.updateFields(1L, 100L, 2L, "Changed", null, "HIGH", null, null)).thenReturn(0);
 
         BusinessException ex = assertThrows(BusinessException.class,
@@ -164,7 +164,7 @@ class TaskServiceTest {
         when(taskMapper.findActive(1L, 100L))
                 .thenReturn(Optional.of(before))
                 .thenReturn(Optional.of(task(100L, "TODO", 2L, 1024L)));
-        when(projectMapper.findActiveForShare(1L, 10L)).thenReturn(Optional.of(project("ACTIVE")));
+        when(projectApi.findActiveForShare(1L, 10L)).thenReturn(Optional.of(project("ACTIVE")));
         when(taskMapper.updateFields(1L, 100L, 1L, "Changed", "new description",
                 "HIGH", null, LocalDate.of(2027, 2, 1))).thenReturn(1);
 
@@ -184,7 +184,7 @@ class TaskServiceTest {
     void moveRejectsIllegalTransition() {
         when(access.requireAtLeast(1L, 2L, WorkspaceRole.MEMBER)).thenReturn(member(2L, WorkspaceRole.MEMBER));
         when(taskMapper.findActive(1L, 100L)).thenReturn(Optional.of(task(100L, "TODO", 1L, 1024L)));
-        when(projectMapper.findActiveForShare(1L, 10L)).thenReturn(Optional.of(project("ACTIVE")));
+        when(projectApi.findActiveForShare(1L, 10L)).thenReturn(Optional.of(project("ACTIVE")));
 
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> service.move(1L, 100L, 2L,
@@ -200,7 +200,7 @@ class TaskServiceTest {
         when(taskMapper.findActive(1L, 100L))
                 .thenReturn(Optional.of(task(100L, "TODO", 1L, 2048L)))
                 .thenReturn(Optional.of(task(100L, "TODO", 2L, 512L)));
-        when(projectMapper.findActiveForShare(1L, 10L)).thenReturn(Optional.of(project("ACTIVE")));
+        when(projectApi.findActiveForShare(1L, 10L)).thenReturn(Optional.of(project("ACTIVE")));
         ColumnTask other = columnTask(101L, 1024L);
         when(taskMapper.findColumn(1L, 10L, "TODO", 100L)).thenReturn(List.of(other));
         when(taskMapper.move(1L, 100L, 1L, "TODO", 512L)).thenReturn(1);
@@ -223,7 +223,7 @@ class TaskServiceTest {
         when(taskMapper.findActive(1L, 100L))
                 .thenReturn(Optional.of(task(100L, "TODO", 1L, 1024L)))
                 .thenReturn(Optional.of(task(100L, "IN_PROGRESS", 2L, 1024L)));
-        when(projectMapper.findActiveForShare(1L, 10L)).thenReturn(Optional.of(project("ACTIVE")));
+        when(projectApi.findActiveForShare(1L, 10L)).thenReturn(Optional.of(project("ACTIVE")));
         when(taskMapper.findColumn(1L, 10L, "IN_PROGRESS", 100L)).thenReturn(List.of());
         when(taskMapper.move(1L, 100L, 1L, "IN_PROGRESS", 1024L)).thenReturn(1);
 
@@ -240,7 +240,7 @@ class TaskServiceTest {
         when(taskMapper.findActive(1L, 100L))
                 .thenReturn(Optional.of(task(100L, "TODO", 1L, 3072L)))
                 .thenReturn(Optional.of(task(100L, "TODO", 2L, 512L)));
-        when(projectMapper.findActiveForShare(1L, 10L)).thenReturn(Optional.of(project("ACTIVE")));
+        when(projectApi.findActiveForShare(1L, 10L)).thenReturn(Optional.of(project("ACTIVE")));
         when(taskMapper.findColumn(1L, 10L, "TODO", 100L))
                 .thenReturn(List.of(columnTask(101L, 1L), columnTask(102L, 2L)))
                 .thenReturn(List.of(columnTask(101L, 1024L), columnTask(102L, 2048L)));
@@ -290,7 +290,7 @@ class TaskServiceTest {
     void getRejectsTaskUnderDeletedProject() {
         when(access.requireMember(1L, 2L)).thenReturn(member(2L, WorkspaceRole.MEMBER));
         when(taskMapper.findActive(1L, 100L)).thenReturn(Optional.of(task(100L, "TODO", 1L, 1024L)));
-        when(projectMapper.findActive(1L, 10L)).thenReturn(Optional.empty());
+        when(projectApi.findActive(1L, 10L)).thenReturn(Optional.empty());
 
         BusinessException ex = assertThrows(BusinessException.class, () -> service.get(1L, 100L, 2L));
 
@@ -301,7 +301,7 @@ class TaskServiceTest {
     void historyRejectsTaskUnderDeletedProject() {
         when(access.requireMember(1L, 2L)).thenReturn(member(2L, WorkspaceRole.MEMBER));
         when(taskMapper.findActive(1L, 100L)).thenReturn(Optional.of(task(100L, "TODO", 1L, 1024L)));
-        when(projectMapper.findActive(1L, 10L)).thenReturn(Optional.empty());
+        when(projectApi.findActive(1L, 10L)).thenReturn(Optional.empty());
 
         BusinessException ex = assertThrows(BusinessException.class, () -> service.history(1L, 100L, 2L));
 

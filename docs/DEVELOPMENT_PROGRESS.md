@@ -9,6 +9,7 @@
 > 计划：[PROJECT_REMEDIATION_PLAN.md](PROJECT_REMEDIATION_PLAN.md)
 > 状态：R01–R23、P2-19 与 G1/G2 已提前达成；P3 H01–H05 范围内整改（P3-01～P3-10、P3-12～P3-18）完成；P3-11 随 W6-1 按用户 2026-12-14 指示停止，W6 部署交付与 G3/G4 签收同步停止。
 > 以下历史记录不改写；本节按实际执行追加证据。2026-12-14 至 2026-12-15 的验证均为本机真实运行结果。
+> 后续技术债：跨模块 Mapper 依赖已清零（2026-12-15），见“审计整改后技术债收口”。
 
 | 日期/编号 | 计划任务 | 状态 | 完成内容 | 测试证据 | 遗留 |
 |---|---|---|---|---|---|
@@ -72,6 +73,12 @@
 | 2026-12-15 / H04 | P3-14 | 已完成 | 新增 404/403 页面与路由；未知路由不再回首页；项目/工作区/审计页区分 403/404 与可重试错误；搜索和任务关联文档标题可点击打开文档；文档中心消费文档事件并保留本地草稿；看板补 dragend、键盘 Alt+←/→ 移动、ARIA 与响应式横向滚动 | E2E 15/15（含文档/关联打开、文档中心实时刷新、404/403、UX 键盘与 375/768/1440 宽度）；`npm run typecheck/lint/build` | — |
 | 2026-12-15 / H04 | P3-17 | 已完成 | Vite/Rolldown 分包：Element Plus、Vue/Pinia/Router、Markdown vendor chunk；入口 1,117.51 kB 降至 96.31 kB；Element Plus 989.48 kB 作为显式 vendor 预算；新增 `check:bundle` 预算脚本与技术设计 13.2 | `npm run build` 无未知大包告警；`npm run check:bundle` 通过；入口/非 vendor 单 chunk 预算 150 kB、Element Plus 预算 1,000 kB | Element Plus 仍为全量引入，树摇优化列为后续技术债 |
 | 2026-12-15 / H05 | P3-18 | 已完成 | 隔离环境重跑 5 分钟 20 VU k6：独立 PG 5433 / Redis 6380 / 后端 8081，10k 任务+10k 文档；0/5,904 请求失败、检查 100%、P95 62.66ms、退出码 0；解决 k6 summary-export Rate 阈值误报（规范化脚本+原始标记留痕）；E2E 连续两次 15/15、活跃 E2E 工作区残留为 0 | `perf/k6/result.json`（阈值重算 true）、`result-h05-raw.json`、`h05-run.txt`、`h05-meta.json`、`h05-query-plan.sql`、`result-legacy-2026-12-14.json`；两次 Playwright 运行 15/15 后开发库 E2E 活跃工作区 0 | 基准为单机/5 分钟，不是 SLA；Element Plus vendor 仍为后续优化 |
+
+## 审计整改后技术债收口（2026-12-15）
+
+| 日期 | 任务 | 状态 | 完成内容 | 测试证据 | 遗留 |
+|---|---|---|---|---|---|
+| 2026-12-15 | 跨模块 Mapper 依赖清零 | 完成 | 原 20 条冻结依赖全部迁移为 7 个模块 API 接口：`UserModuleApi`、`ProjectModuleApi`、`TaskModuleApi`、`MemberModuleApi`、`AuthSessionModuleApi`、`CommentModuleApi`、`DocumentModuleApi`；14 个调用方改为注入模块接口；`MyBatisConfig` 只扫描显式 `@Mapper`；`ModuleBoundaryTest` 移除历史例外清单 | `mvn -B clean verify`：240 tests / 0 failures / 0 errors / 0 skipped（含 40 个真实容器用例）；单元 + 覆盖率：200 tests / 75.82%（1781/2349）；`ModuleBoundaryTest` 2 条规则、跨模块 Mapper 例外 0；新增 `*ModuleApiImplTest`（7）与 `MyBatisConfigTest`（1）；集成上下文验证无重复 Bean | — |
 
 ## 第一周（2026-12-14 至 2026-12-20）
 

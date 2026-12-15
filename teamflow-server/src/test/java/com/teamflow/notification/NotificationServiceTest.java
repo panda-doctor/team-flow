@@ -1,14 +1,13 @@
 package com.teamflow.notification;
 
 import com.teamflow.common.json.JsonCodec;
-import com.teamflow.comment.entity.CommentEntity;
-import com.teamflow.comment.mapper.CommentMapper;
+import com.teamflow.comment.api.CommentModuleApi;
+import com.teamflow.member.api.MemberModuleApi;
 import com.teamflow.member.entity.WorkspaceMemberEntity;
-import com.teamflow.member.mapper.WorkspaceMemberMapper;
 import com.teamflow.notification.mapper.NotificationMapper;
 import com.teamflow.outbox.entity.OutboxEventEntity;
+import com.teamflow.task.api.TaskModuleApi;
 import com.teamflow.task.entity.TaskEntity;
-import com.teamflow.task.mapper.TaskMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -35,26 +34,26 @@ class NotificationServiceTest {
     @Mock
     private NotificationMapper notificationMapper;
     @Mock
-    private WorkspaceMemberMapper memberMapper;
+    private MemberModuleApi memberApi;
     @Mock
-    private TaskMapper taskMapper;
+    private TaskModuleApi taskApi;
     @Mock
-    private CommentMapper commentMapper;
+    private CommentModuleApi commentApi;
 
     private NotificationService service;
     private final JsonCodec jsonCodec = new JsonCodec();
 
     @BeforeEach
     void setUp() {
-        service = new NotificationService(notificationMapper, jsonCodec, memberMapper, taskMapper, commentMapper);
+        service = new NotificationService(notificationMapper, jsonCodec, memberApi, taskApi, commentApi);
     }
 
     @Test
     void skipsRecipientsWhoAreNoLongerWorkspaceMembers() {
         OutboxEventEntity event = event();
         activeComment();
-        when(memberMapper.findActive(1L, 2L)).thenReturn(Optional.of(member(2L)));
-        when(memberMapper.findActive(1L, 3L)).thenReturn(Optional.empty());
+        when(memberApi.findActive(1L, 2L)).thenReturn(Optional.of(member(2L)));
+        when(memberApi.findActive(1L, 3L)).thenReturn(Optional.empty());
         when(notificationMapper.insertIgnore(eq(1L), eq(2L), eq(event.getEventId()),
                 eq("COMMENT_ADDED"), anyString())).thenReturn(1);
 
@@ -80,7 +79,7 @@ class NotificationServiceTest {
     void doesNotReturnRecipientWhoseNotificationAlreadyExists() {
         OutboxEventEntity event = event();
         activeComment();
-        when(memberMapper.findActive(1L, 2L)).thenReturn(Optional.of(member(2L)));
+        when(memberApi.findActive(1L, 2L)).thenReturn(Optional.of(member(2L)));
         when(notificationMapper.insertIgnore(eq(1L), eq(2L), eq(event.getEventId()),
                 eq("COMMENT_ADDED"), anyString())).thenReturn(0);
 
@@ -95,27 +94,27 @@ class NotificationServiceTest {
         OutboxEventEntity event = event();
         event.setEventType("TASK_STATUS_CHANGED");
         event.setAggregateId(100L);
-        when(taskMapper.findActive(1L, 100L)).thenReturn(Optional.empty());
+        when(taskApi.findActive(1L, 100L)).thenReturn(Optional.empty());
 
         List<Long> notified = service.createFromEvent(event, "TASK_STATUS_CHANGED", List.of(2L),
                 1L, Map.of("message", "deleted task"));
 
         assertEquals(List.of(), notified);
-        verify(memberMapper, never()).findActive(any(), any());
+        verify(memberApi, never()).findActive(any(), any());
         verify(notificationMapper, never()).insertIgnore(any(), any(), any(), anyString(), anyString());
     }
 
     @Test
     void skipsCommentNotificationWhenCommentWasDeleted() {
         OutboxEventEntity event = event();
-        when(taskMapper.findActive(1L, 10L)).thenReturn(Optional.of(task()));
-        when(commentMapper.findActive(1L, 10L, 50L)).thenReturn(Optional.empty());
+        when(taskApi.findActive(1L, 10L)).thenReturn(Optional.of(task()));
+        when(commentApi.isActive(1L, 10L, 50L)).thenReturn(false);
 
         List<Long> notified = service.createFromEvent(event, "COMMENT_ADDED", List.of(2L),
                 1L, Map.of("message", "deleted comment", "taskId", 10L));
 
         assertEquals(List.of(), notified);
-        verify(memberMapper, never()).findActive(any(), any());
+        verify(memberApi, never()).findActive(any(), any());
         verify(notificationMapper, never()).insertIgnore(any(), any(), any(), anyString(), anyString());
     }
 
@@ -131,10 +130,8 @@ class NotificationServiceTest {
     }
 
     private void activeComment() {
-        when(taskMapper.findActive(1L, 10L)).thenReturn(Optional.of(task()));
-        CommentEntity comment = new CommentEntity();
-        comment.setId(50L);
-        when(commentMapper.findActive(1L, 10L, 50L)).thenReturn(Optional.of(comment));
+        when(taskApi.findActive(1L, 10L)).thenReturn(Optional.of(task()));
+        when(commentApi.isActive(1L, 10L, 50L)).thenReturn(true);
     }
 
     private static TaskEntity task() {

@@ -8,8 +8,8 @@ import com.teamflow.member.entity.WorkspaceMemberEntity;
 import com.teamflow.member.mapper.MemberRow;
 import com.teamflow.member.mapper.WorkspaceMemberMapper;
 import com.teamflow.outbox.OutboxService;
+import com.teamflow.task.api.TaskModuleApi;
 import com.teamflow.task.entity.TaskEntity;
-import com.teamflow.task.mapper.TaskMapper;
 import com.teamflow.workspace.security.WorkspaceAccess;
 import com.teamflow.realtime.RealtimeSessionRegistry;
 import com.teamflow.workspace.cache.MemberRoleCache;
@@ -44,7 +44,7 @@ class MemberServiceTest {
     @Mock
     private MemberRoleCache memberRoleCache;
     @Mock
-    private TaskMapper taskMapper;
+    private TaskModuleApi taskApi;
     @Mock
     private OutboxService outboxService;
 
@@ -53,7 +53,7 @@ class MemberServiceTest {
     @BeforeEach
     void setUp() {
         service = new MemberService(memberMapper, access, sessionRegistry, auditService, memberRoleCache,
-                taskMapper, outboxService);
+                taskApi, outboxService);
     }
 
     @Test
@@ -168,11 +168,11 @@ class MemberServiceTest {
         TaskEntity task = new TaskEntity();
         task.setId(50L);
         task.setTitle("Assigned task");
-        when(taskMapper.clearAssignee(1L, 200L)).thenReturn(List.of(task));
+        when(taskApi.clearAssignee(1L, 200L)).thenReturn(List.of(task));
 
         service.remove(1L, 100L, 200L);
 
-        verify(taskMapper).clearAssignee(1L, 200L);
+        verify(taskApi).clearAssignee(1L, 200L);
         verify(auditService).record(eq(1L), eq(100L), eq("TASK_ASSIGNEE_CLEARED"), eq("TASK"), eq(50L),
                 anyMap());
         verify(outboxService).append(eq("TASK_ASSIGNEE_CLEARED"), eq(1L), eq("TASK"), eq(50L), eq(100L),

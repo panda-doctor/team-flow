@@ -1,6 +1,6 @@
 package com.teamflow.realtime;
 
-import com.teamflow.member.mapper.WorkspaceMemberMapper;
+import com.teamflow.member.api.MemberModuleApi;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.messaging.Message;
@@ -30,13 +30,13 @@ public class StompAuthInterceptor implements ChannelInterceptor {
     private static final String USER_ATTRIBUTE = "tf.stomp.userId";
 
     private final JwtDecoder jwtDecoder;
-    private final WorkspaceMemberMapper memberMapper;
+    private final MemberModuleApi memberApi;
     private final RealtimeSessionRegistry sessionRegistry;
 
-    public StompAuthInterceptor(JwtDecoder jwtDecoder, WorkspaceMemberMapper memberMapper,
+    public StompAuthInterceptor(JwtDecoder jwtDecoder, MemberModuleApi memberApi,
                                 RealtimeSessionRegistry sessionRegistry) {
         this.jwtDecoder = jwtDecoder;
-        this.memberMapper = memberMapper;
+        this.memberApi = memberApi;
         this.sessionRegistry = sessionRegistry;
     }
 
@@ -96,7 +96,7 @@ public class StompAuthInterceptor implements ChannelInterceptor {
             throw new MessageDeliveryException("未认证用户不能订阅工作区 topic");
         }
         log.debug("STOMP subscribe workspace={} user={} destination={}", workspaceId, userId, destination);
-        if (memberMapper.findActive(workspaceId, Long.valueOf(userId)).isEmpty()) {
+        if (memberApi.findActive(workspaceId, Long.valueOf(userId)).isEmpty()) {
             throw new MessageDeliveryException("非工作区成员不能订阅该 topic");
         }
     }

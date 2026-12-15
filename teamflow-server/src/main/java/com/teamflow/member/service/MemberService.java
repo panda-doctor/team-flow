@@ -9,8 +9,8 @@ import com.teamflow.member.entity.WorkspaceMemberEntity;
 import com.teamflow.member.mapper.MemberRow;
 import com.teamflow.member.mapper.WorkspaceMemberMapper;
 import com.teamflow.outbox.OutboxService;
+import com.teamflow.task.api.TaskModuleApi;
 import com.teamflow.task.entity.TaskEntity;
-import com.teamflow.task.mapper.TaskMapper;
 import com.teamflow.workspace.security.WorkspaceAccess;
 import com.teamflow.realtime.RealtimeSessionRegistry;
 import com.teamflow.workspace.cache.MemberRoleCache;
@@ -32,18 +32,18 @@ public class MemberService {
     private final RealtimeSessionRegistry sessionRegistry;
     private final AuditService auditService;
     private final MemberRoleCache memberRoleCache;
-    private final TaskMapper taskMapper;
+    private final TaskModuleApi taskApi;
     private final OutboxService outboxService;
 
     public MemberService(WorkspaceMemberMapper memberMapper, WorkspaceAccess access,
                          RealtimeSessionRegistry sessionRegistry, AuditService auditService,
-                         MemberRoleCache memberRoleCache, TaskMapper taskMapper, OutboxService outboxService) {
+                         MemberRoleCache memberRoleCache, TaskModuleApi taskApi, OutboxService outboxService) {
         this.memberMapper = memberMapper;
         this.access = access;
         this.sessionRegistry = sessionRegistry;
         this.auditService = auditService;
         this.memberRoleCache = memberRoleCache;
-        this.taskMapper = taskMapper;
+        this.taskApi = taskApi;
         this.outboxService = outboxService;
     }
 
@@ -107,7 +107,7 @@ public class MemberService {
         if (memberMapper.softDeleteIfCurrent(workspaceId, targetUserId, target.getRole()) != 1) {
             throw new BusinessException(ErrorCode.BUSINESS_CONFLICT, "成员状态已被变更，请刷新后重试");
         }
-        for (TaskEntity task : taskMapper.clearAssignee(workspaceId, targetUserId)) {
+        for (TaskEntity task : taskApi.clearAssignee(workspaceId, targetUserId)) {
             auditService.record(workspaceId, actorId, "TASK_ASSIGNEE_CLEARED", "TASK", task.getId(),
                     Map.of("title", task.getTitle(), "assigneeId", targetUserId));
             outboxService.append("TASK_ASSIGNEE_CLEARED", workspaceId, "TASK", task.getId(), actorId,

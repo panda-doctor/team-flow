@@ -5,9 +5,9 @@ import com.teamflow.auth.dto.RegisterRequest;
 import com.teamflow.common.error.BusinessException;
 import com.teamflow.common.error.ErrorCode;
 import com.teamflow.domain.enums.UserStatus;
+import com.teamflow.user.api.UserModuleApi;
 import com.teamflow.user.dto.UserProfileDto;
 import com.teamflow.user.entity.UserEntity;
-import com.teamflow.user.mapper.UserMapper;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -25,14 +25,14 @@ public class AuthService {
 
     private static final int BCRYPT_MAX_BYTES = 72;
 
-    private final UserMapper userMapper;
+    private final UserModuleApi userModuleApi;
     private final PasswordEncoder passwordEncoder;
     private final RefreshTokenService refreshTokenService;
     private final AccessTokenService accessTokenService;
 
-    public AuthService(UserMapper userMapper, PasswordEncoder passwordEncoder,
+    public AuthService(UserModuleApi userModuleApi, PasswordEncoder passwordEncoder,
                        RefreshTokenService refreshTokenService, AccessTokenService accessTokenService) {
-        this.userMapper = userMapper;
+        this.userModuleApi = userModuleApi;
         this.passwordEncoder = passwordEncoder;
         this.refreshTokenService = refreshTokenService;
         this.accessTokenService = accessTokenService;
@@ -42,7 +42,7 @@ public class AuthService {
     public UserProfileDto register(RegisterRequest request) {
         requireBcryptCompatiblePassword(request.password());
         String email = normalizeEmail(request.email());
-        if (userMapper.findByEmail(email).isPresent()) {
+        if (userModuleApi.findByEmail(email).isPresent()) {
             throw new BusinessException(ErrorCode.BUSINESS_CONFLICT, "该邮箱已注册");
         }
         UserEntity user = new UserEntity();
@@ -51,7 +51,7 @@ public class AuthService {
         user.setDisplayName(request.displayName().trim());
         user.setStatus(UserStatus.ACTIVE.name());
         try {
-            userMapper.insert(user);
+            userModuleApi.insert(user);
         } catch (DuplicateKeyException ex) {
             throw new BusinessException(ErrorCode.BUSINESS_CONFLICT, "该邮箱已注册");
         }
@@ -61,7 +61,7 @@ public class AuthService {
     @Transactional
     public AuthResult login(LoginRequest request, String userAgent, String ipAddress) {
         requireBcryptCompatiblePassword(request.password());
-        UserEntity user = userMapper.findByEmail(normalizeEmail(request.email())).orElse(null);
+        UserEntity user = userModuleApi.findByEmail(normalizeEmail(request.email())).orElse(null);
         if (user == null || !passwordEncoder.matches(request.password(), user.getPasswordHash())) {
             throw new BusinessException(ErrorCode.UNAUTHENTICATED, "邮箱或密码错误");
         }
@@ -78,7 +78,7 @@ public class AuthService {
     public AuthResult refresh(String rawRefreshToken, String userAgent, String ipAddress) {
         RefreshTokenService.RotatedSession rotated =
                 refreshTokenService.rotate(rawRefreshToken, userAgent, ipAddress);
-        UserEntity user = userMapper.findById(rotated.userId())
+        UserEntity user = userModuleApi.findById(rotated.userId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHENTICATED, "会话已失效"));
         requireActive(user);
         String accessToken = accessTokenService.issue(user, rotated.tokenFamily());

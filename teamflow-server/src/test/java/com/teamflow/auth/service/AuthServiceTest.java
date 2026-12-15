@@ -4,8 +4,8 @@ import com.teamflow.auth.dto.LoginRequest;
 import com.teamflow.auth.dto.RegisterRequest;
 import com.teamflow.common.error.BusinessException;
 import com.teamflow.common.error.ErrorCode;
+import com.teamflow.user.api.UserModuleApi;
 import com.teamflow.user.entity.UserEntity;
-import com.teamflow.user.mapper.UserMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -34,7 +34,7 @@ import static org.mockito.Mockito.when;
 class AuthServiceTest {
 
     @Mock
-    private UserMapper userMapper;
+    private UserModuleApi userModuleApi;
     @Mock
     private RefreshTokenService refreshTokenService;
     @Mock
@@ -45,12 +45,12 @@ class AuthServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new AuthService(userMapper, passwordEncoder, refreshTokenService, accessTokenService);
+        service = new AuthService(userModuleApi, passwordEncoder, refreshTokenService, accessTokenService);
     }
 
     @Test
     void registerRejectsDuplicateEmail() {
-        when(userMapper.findByEmail("alice@example.com")).thenReturn(Optional.of(user("alice@example.com")));
+        when(userModuleApi.findByEmail("alice@example.com")).thenReturn(Optional.of(user("alice@example.com")));
 
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> service.register(new RegisterRequest("Alice@Example.com", "Password123", "Alice")));
@@ -60,13 +60,13 @@ class AuthServiceTest {
 
     @Test
     void registerNormalizesEmailAndHashesPassword() {
-        when(userMapper.findByEmail("alice@example.com")).thenReturn(Optional.empty());
-        when(userMapper.insert(any())).thenReturn(1);
+        when(userModuleApi.findByEmail("alice@example.com")).thenReturn(Optional.empty());
+        when(userModuleApi.insert(any())).thenReturn(1);
 
         service.register(new RegisterRequest("  Alice@Example.com ", "Password123", " Alice "));
 
         ArgumentCaptor<UserEntity> captor = ArgumentCaptor.forClass(UserEntity.class);
-        verify(userMapper).insert(captor.capture());
+        verify(userModuleApi).insert(captor.capture());
         UserEntity saved = captor.getValue();
         assertEquals("alice@example.com", saved.getEmail());
         assertEquals("Alice", saved.getDisplayName());
@@ -76,7 +76,7 @@ class AuthServiceTest {
 
     @Test
     void loginRejectsWrongPassword() {
-        when(userMapper.findByEmail("alice@example.com")).thenReturn(Optional.of(user("alice@example.com")));
+        when(userModuleApi.findByEmail("alice@example.com")).thenReturn(Optional.of(user("alice@example.com")));
 
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> service.login(new LoginRequest("alice@example.com", "wrong-password"), "ua", null));
@@ -86,7 +86,7 @@ class AuthServiceTest {
 
     @Test
     void loginRejectsUnknownEmail() {
-        when(userMapper.findByEmail("ghost@example.com")).thenReturn(Optional.empty());
+        when(userModuleApi.findByEmail("ghost@example.com")).thenReturn(Optional.empty());
 
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> service.login(new LoginRequest("ghost@example.com", "Password123"), "ua", null));
@@ -98,7 +98,7 @@ class AuthServiceTest {
     void loginRejectsDisabledUser() {
         UserEntity disabled = user("alice@example.com");
         disabled.setStatus("DISABLED");
-        when(userMapper.findByEmail("alice@example.com")).thenReturn(Optional.of(disabled));
+        when(userModuleApi.findByEmail("alice@example.com")).thenReturn(Optional.of(disabled));
 
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> service.login(new LoginRequest("alice@example.com", "Password123"), "ua", null));
@@ -113,7 +113,7 @@ class AuthServiceTest {
                         "密".repeat(40) + "A1", "Alice")));
 
         assertEquals(ErrorCode.VALIDATION_ERROR, ex.errorCode());
-        verifyNoInteractions(userMapper);
+        verifyNoInteractions(userModuleApi);
     }
 
     @Test
@@ -122,13 +122,13 @@ class AuthServiceTest {
                 () -> service.login(new LoginRequest("alice@example.com", "密".repeat(30) + "A1"), "ua", null));
 
         assertEquals(ErrorCode.VALIDATION_ERROR, ex.errorCode());
-        verifyNoInteractions(userMapper);
+        verifyNoInteractions(userModuleApi);
     }
 
     @Test
     void loginIssuesAccessAndRefreshTokens() {
         UUID family = UUID.randomUUID();
-        when(userMapper.findByEmail("alice@example.com")).thenReturn(Optional.of(user("alice@example.com")));
+        when(userModuleApi.findByEmail("alice@example.com")).thenReturn(Optional.of(user("alice@example.com")));
         when(refreshTokenService.issue(1L, "ua", null))
                 .thenReturn(new RefreshTokenService.IssuedRefreshToken("refresh-1", family));
         when(accessTokenService.issue(any(), eq(family))).thenReturn("access-1");

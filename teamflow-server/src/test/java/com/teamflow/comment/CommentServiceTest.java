@@ -10,10 +10,10 @@ import com.teamflow.common.paging.PageQuery;
 import com.teamflow.domain.enums.WorkspaceRole;
 import com.teamflow.member.entity.WorkspaceMemberEntity;
 import com.teamflow.outbox.OutboxService;
+import com.teamflow.project.api.ProjectModuleApi;
 import com.teamflow.project.entity.ProjectEntity;
-import com.teamflow.project.mapper.ProjectMapper;
+import com.teamflow.task.api.TaskModuleApi;
 import com.teamflow.task.entity.TaskEntity;
-import com.teamflow.task.mapper.TaskMapper;
 import com.teamflow.workspace.security.WorkspaceAccess;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -48,26 +48,26 @@ class CommentServiceTest {
     @Mock
     private CommentMapper commentMapper;
     @Mock
-    private TaskMapper taskMapper;
+    private TaskModuleApi taskApi;
     @Mock
     private WorkspaceAccess access;
     @Mock
     private OutboxService outboxService;
     @Mock
-    private ProjectMapper projectMapper;
+    private ProjectModuleApi projectApi;
 
     private CommentService service;
 
     @BeforeEach
     void setUp() {
-        service = new CommentService(commentMapper, taskMapper, access, outboxService, projectMapper);
+        service = new CommentService(commentMapper, taskApi, access, outboxService, projectApi);
     }
 
     @Test
     void createNotifiesAssigneeAndCreatorExceptAuthor() {
         when(access.requireAtLeast(1L, 3L, WorkspaceRole.MEMBER)).thenReturn(member(3L, "MEMBER"));
-        when(taskMapper.findActive(1L, 10L)).thenReturn(Optional.of(task(3L, 2L)));
-        when(projectMapper.findActive(1L, 10L)).thenReturn(Optional.of(project("ACTIVE")));
+        when(taskApi.findActive(1L, 10L)).thenReturn(Optional.of(task(3L, 2L)));
+        when(projectApi.findActive(1L, 10L)).thenReturn(Optional.of(project("ACTIVE")));
         when(commentMapper.insert(any())).thenAnswer(invocation -> {
             CommentEntity entity = invocation.getArgument(0);
             entity.setId(50L);
@@ -102,8 +102,8 @@ class CommentServiceTest {
     @Test
     void cannotCommentOnArchivedProject() {
         when(access.requireAtLeast(1L, 3L, WorkspaceRole.MEMBER)).thenReturn(member(3L, "MEMBER"));
-        when(taskMapper.findActive(1L, 10L)).thenReturn(Optional.of(task(2L, 2L)));
-        when(projectMapper.findActive(1L, 10L)).thenReturn(Optional.of(project("ARCHIVED")));
+        when(taskApi.findActive(1L, 10L)).thenReturn(Optional.of(task(2L, 2L)));
+        when(projectApi.findActive(1L, 10L)).thenReturn(Optional.of(project("ARCHIVED")));
 
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> service.create(1L, 10L, 3L, new CreateCommentRequest("x")));
@@ -115,7 +115,7 @@ class CommentServiceTest {
     @Test
     void nonAuthorMemberCannotDeleteComment() {
         when(access.requireAtLeast(1L, 5L, WorkspaceRole.MEMBER)).thenReturn(member(5L, "MEMBER"));
-        when(taskMapper.findActive(1L, 10L)).thenReturn(Optional.of(task(2L, 2L)));
+        when(taskApi.findActive(1L, 10L)).thenReturn(Optional.of(task(2L, 2L)));
         when(commentMapper.findActive(1L, 10L, 50L)).thenReturn(Optional.of(comment(50L, 3L, null)));
 
         BusinessException ex = assertThrows(BusinessException.class, () -> service.delete(1L, 10L, 5L, 50L));
@@ -138,9 +138,9 @@ class CommentServiceTest {
     @Test
     void authorCanDeleteOwnComment() {
         when(access.requireAtLeast(1L, 3L, WorkspaceRole.MEMBER)).thenReturn(member(3L, "MEMBER"));
-        when(taskMapper.findActive(1L, 10L)).thenReturn(Optional.of(task(2L, 2L)));
+        when(taskApi.findActive(1L, 10L)).thenReturn(Optional.of(task(2L, 2L)));
         when(commentMapper.findActive(1L, 10L, 50L)).thenReturn(Optional.of(comment(50L, 3L, null)));
-        when(projectMapper.findActive(1L, 10L)).thenReturn(Optional.of(project("ACTIVE")));
+        when(projectApi.findActive(1L, 10L)).thenReturn(Optional.of(project("ACTIVE")));
         when(commentMapper.softDelete(1L, 50L)).thenReturn(1);
 
         service.delete(1L, 10L, 3L, 50L);
@@ -153,9 +153,9 @@ class CommentServiceTest {
     @Test
     void deleteReturns404WhenConcurrentDeleteAlreadyWon() {
         when(access.requireAtLeast(1L, 3L, WorkspaceRole.MEMBER)).thenReturn(member(3L, "MEMBER"));
-        when(taskMapper.findActive(1L, 10L)).thenReturn(Optional.of(task(2L, 2L)));
+        when(taskApi.findActive(1L, 10L)).thenReturn(Optional.of(task(2L, 2L)));
         when(commentMapper.findActive(1L, 10L, 50L)).thenReturn(Optional.of(comment(50L, 3L, null)));
-        when(projectMapper.findActive(1L, 10L)).thenReturn(Optional.of(project("ACTIVE")));
+        when(projectApi.findActive(1L, 10L)).thenReturn(Optional.of(project("ACTIVE")));
         when(commentMapper.softDelete(1L, 50L)).thenReturn(0);
 
         BusinessException ex = assertThrows(BusinessException.class,
@@ -168,9 +168,9 @@ class CommentServiceTest {
     @Test
     void cannotDeleteCommentOnArchivedProject() {
         when(access.requireAtLeast(1L, 3L, WorkspaceRole.MEMBER)).thenReturn(member(3L, "MEMBER"));
-        when(taskMapper.findActive(1L, 10L)).thenReturn(Optional.of(task(2L, 2L)));
+        when(taskApi.findActive(1L, 10L)).thenReturn(Optional.of(task(2L, 2L)));
         when(commentMapper.findActive(1L, 10L, 50L)).thenReturn(Optional.of(comment(50L, 3L, null)));
-        when(projectMapper.findActive(1L, 10L)).thenReturn(Optional.of(project("ARCHIVED")));
+        when(projectApi.findActive(1L, 10L)).thenReturn(Optional.of(project("ARCHIVED")));
 
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> service.delete(1L, 10L, 3L, 50L));
@@ -183,7 +183,7 @@ class CommentServiceTest {
     @Test
     void deletedCommentIsReturnedAsPlaceholder() {
         when(access.requireMember(1L, 3L)).thenReturn(member(3L, "MEMBER"));
-        when(taskMapper.findActive(1L, 10L)).thenReturn(Optional.of(task(2L, 2L)));
+        when(taskApi.findActive(1L, 10L)).thenReturn(Optional.of(task(2L, 2L)));
         when(commentMapper.count(1L, 10L)).thenReturn(1L);
         CommentEntity deleted = comment(50L, 3L, Instant.now());
         when(commentMapper.findPage(1L, 10L, 20, 0L)).thenReturn(List.of(deleted));

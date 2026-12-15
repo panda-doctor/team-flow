@@ -1,6 +1,6 @@
 package com.teamflow.user.service;
 
-import com.teamflow.auth.mapper.RefreshSessionMapper;
+import com.teamflow.auth.api.AuthSessionModuleApi;
 import com.teamflow.auth.entity.RefreshSessionEntity;
 import com.teamflow.auth.service.SessionRevocationService;
 import com.teamflow.common.error.BusinessException;
@@ -24,13 +24,13 @@ import java.util.List;
 public class UserService {
 
     private final UserMapper userMapper;
-    private final RefreshSessionMapper refreshSessionMapper;
+    private final AuthSessionModuleApi sessionApi;
     private final SessionRevocationService sessionRevocationService;
 
-    public UserService(UserMapper userMapper, RefreshSessionMapper refreshSessionMapper,
+    public UserService(UserMapper userMapper, AuthSessionModuleApi sessionApi,
                        SessionRevocationService sessionRevocationService) {
         this.userMapper = userMapper;
-        this.refreshSessionMapper = refreshSessionMapper;
+        this.sessionApi = sessionApi;
         this.sessionRevocationService = sessionRevocationService;
     }
 
@@ -46,18 +46,18 @@ public class UserService {
     }
 
     public List<SessionDto> activeSessions(Long userId) {
-        return refreshSessionMapper.findActiveByUser(userId, Instant.now()).stream()
+        return sessionApi.findActiveByUser(userId, Instant.now()).stream()
                 .map(SessionDto::from)
                 .toList();
     }
 
     @Transactional
     public void revokeSession(Long userId, Long sessionId) {
-        RefreshSessionEntity session = refreshSessionMapper
+        RefreshSessionEntity session = sessionApi
                 .findActiveByIdAndUser(sessionId, userId, Instant.now())
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "会话不存在"));
-        refreshSessionMapper.lockFamily(session.getTokenFamily());
-        refreshSessionMapper.revokeFamily(session.getTokenFamily());
+        sessionApi.lockFamily(session.getTokenFamily());
+        sessionApi.revokeFamily(session.getTokenFamily());
         sessionRevocationService.closeFamilyAfterCommit(session.getTokenFamily());
     }
 

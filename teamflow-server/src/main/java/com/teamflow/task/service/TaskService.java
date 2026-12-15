@@ -11,10 +11,10 @@ import com.teamflow.domain.enums.TaskPriority;
 import com.teamflow.domain.enums.TaskStatus;
 import com.teamflow.domain.enums.WorkspaceRole;
 import com.teamflow.domain.task.TaskStateMachine;
-import com.teamflow.member.mapper.WorkspaceMemberMapper;
+import com.teamflow.member.api.MemberModuleApi;
 import com.teamflow.outbox.OutboxService;
+import com.teamflow.project.api.ProjectModuleApi;
 import com.teamflow.project.entity.ProjectEntity;
-import com.teamflow.project.mapper.ProjectMapper;
 import com.teamflow.task.dto.CreateTaskRequest;
 import com.teamflow.task.dto.MoveTaskRequest;
 import com.teamflow.task.dto.TaskDto;
@@ -54,19 +54,19 @@ public class TaskService {
 
     private final TaskMapper taskMapper;
     private final TaskHistoryMapper historyMapper;
-    private final ProjectMapper projectMapper;
-    private final WorkspaceMemberMapper memberMapper;
+    private final ProjectModuleApi projectApi;
+    private final MemberModuleApi memberApi;
     private final WorkspaceAccess access;
     private final OutboxService outboxService;
     private final AuditService auditService;
 
-    public TaskService(TaskMapper taskMapper, TaskHistoryMapper historyMapper, ProjectMapper projectMapper,
-                       WorkspaceMemberMapper memberMapper, WorkspaceAccess access, OutboxService outboxService,
+    public TaskService(TaskMapper taskMapper, TaskHistoryMapper historyMapper, ProjectModuleApi projectApi,
+                       MemberModuleApi memberApi, WorkspaceAccess access, OutboxService outboxService,
                        AuditService auditService) {
         this.taskMapper = taskMapper;
         this.historyMapper = historyMapper;
-        this.projectMapper = projectMapper;
-        this.memberMapper = memberMapper;
+        this.projectApi = projectApi;
+        this.memberApi = memberApi;
         this.access = access;
         this.outboxService = outboxService;
         this.auditService = auditService;
@@ -303,12 +303,12 @@ public class TaskService {
     }
 
     private ProjectEntity requireProject(Long workspaceId, Long projectId) {
-        return projectMapper.findActive(workspaceId, projectId)
+        return projectApi.findActive(workspaceId, projectId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "项目不存在"));
     }
 
     private ProjectEntity requireProjectForShare(Long workspaceId, Long projectId) {
-        return projectMapper.findActiveForShare(workspaceId, projectId)
+        return projectApi.findActiveForShare(workspaceId, projectId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "项目不存在"));
     }
 
@@ -319,7 +319,7 @@ public class TaskService {
     }
 
     private void requireAssignee(Long workspaceId, Long assigneeId) {
-        if (assigneeId != null && memberMapper.findActive(workspaceId, assigneeId).isEmpty()) {
+        if (assigneeId != null && memberApi.findActive(workspaceId, assigneeId).isEmpty()) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "负责人不是工作区成员");
         }
     }

@@ -3,8 +3,8 @@ package com.teamflow.workspace.security;
 import com.teamflow.common.error.BusinessException;
 import com.teamflow.common.error.ErrorCode;
 import com.teamflow.domain.enums.WorkspaceRole;
+import com.teamflow.member.api.MemberModuleApi;
 import com.teamflow.member.entity.WorkspaceMemberEntity;
-import com.teamflow.member.mapper.WorkspaceMemberMapper;
 import com.teamflow.workspace.entity.WorkspaceEntity;
 import com.teamflow.workspace.mapper.WorkspaceMapper;
 import org.springframework.stereotype.Service;
@@ -27,11 +27,11 @@ public class WorkspaceAccess {
             WorkspaceRole.OWNER, 5);
 
     private final WorkspaceMapper workspaceMapper;
-    private final WorkspaceMemberMapper memberMapper;
+    private final MemberModuleApi memberApi;
 
-    public WorkspaceAccess(WorkspaceMapper workspaceMapper, WorkspaceMemberMapper memberMapper) {
+    public WorkspaceAccess(WorkspaceMapper workspaceMapper, MemberModuleApi memberApi) {
         this.workspaceMapper = workspaceMapper;
-        this.memberMapper = memberMapper;
+        this.memberApi = memberApi;
     }
 
     public WorkspaceEntity requireWorkspace(Long workspaceId) {
@@ -55,7 +55,7 @@ public class WorkspaceAccess {
     }
 
     public WorkspaceMemberEntity requireMemberForUpdate(Long workspaceId, Long userId) {
-        return memberMapper.findActiveForUpdate(workspaceId, userId)
+        return memberApi.findActiveForUpdate(workspaceId, userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "工作区不存在"));
     }
 
@@ -78,7 +78,7 @@ public class WorkspaceAccess {
     /** 要求是工作区成员，返回成员关系；非成员与不存在都返回 404。 */
     public WorkspaceMemberEntity requireMember(Long workspaceId, Long userId) {
         requireWorkspace(workspaceId);
-        return memberMapper.findActive(workspaceId, userId)
+        return memberApi.findActive(workspaceId, userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "工作区不存在"));
     }
 

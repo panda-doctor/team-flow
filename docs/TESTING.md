@@ -399,7 +399,7 @@ Pull Request 至少执行：
 | 前端 http/router/STOMP/组件/安全 | `src/api/http.spec.ts`、`httpSession.spec.ts`、`session.spec.ts`、`errors.spec.ts`、`src/router/guard.spec.ts`、`src/realtime/stomp.spec.ts`、`src/views/AccountView.spec.ts`、`src/stores/notifications.spec.ts`、`src/utils/markdown.spec.ts`、`src/utils/securityHeaders.spec.ts` | 57 个 Vitest 用例通过 |
 | E2E 拆分与清理 | `e2e/core-flow.spec.ts`、`e2e/documents.spec.ts`、`e2e/notifications.spec.ts`、`e2e/permissions.spec.ts`、`e2e/smoke.spec.ts`、`e2e/ux.spec.ts`；`e2e/support.ts` 的 cleanup fixture 在测试后 `finally` 中删除工作区 | 15/15 通过 |
 | E2E 401/角色/冲突/关联/通知/UX | 单次 401 触发刷新并重试；服务端撤销会话后实时连接失效并回登录；角色调整、VIEWER 只读与审计入口；文档冲突保留草稿并覆盖；任务评论抽屉关联/解除并实时同步另一客户端；通知超过 30 条加载更多、抽屉打开时实时刷新、已读失败提示；搜索/关联文档打开、文档中心实时刷新、404/403、键盘看板与 375/768/1440 响应式 | 通过 |
-| 覆盖率报告 | 后端 `./mvnw -Pcoverage clean verify`：192 个单元测试，JaCoCo 行覆盖率 75.35%；前端 `npm run test:coverage`：核心逻辑层行覆盖率 80.0%，门槛 70%；CI 上传两个 artifact | 已产出 |
+| 覆盖率报告 | 后端 `./mvnw -Pcoverage clean verify`：200 个单元测试，JaCoCo 行覆盖率 75.82%（1781/2349）；完整 `mvn -B verify` 共 240 tests（含 40 个容器用例）、0 skipped；前端 `npm run test:coverage`：核心逻辑层行覆盖率 80.0%，门槛 70%；CI 上传两个 artifact | 已产出 |
 | 容器测试不可跳过 | CI `backend` job 扫描 `target/surefire-reports/*.txt`，出现 `Skipped: [1-9]` 即失败；本次全量 40 个容器用例 40/40 | 通过（CI 配置已更新，未在 GitHub 实跑） |
 
 ### 14.2 P3 H01 回归清单（2026-12-14）
@@ -427,7 +427,7 @@ Pull Request 至少执行：
 |---|---|---|
 | P3-12 BCrypt 字节上限 | `Utf8ByteLength` Bean Validation + 服务层防线；`AuthControllerValidationTest` 覆盖 73 字节 ASCII、多字节超限注册、超限登录、字节内多字节注册；集成 `passwordOverBcryptByteLimitReturns400WithoutInternalDetails` 覆盖真实 HTTP、可注册/登录与不泄露内部异常；`AuthServiceTest` 覆盖服务层早拒绝 | 通过 |
 | P3-13 转让契约 | 技术设计 6.2.1/API 3.4/ADR-007 固化原 OWNER 固定 ADMIN、只接受 `userId`、非成员 404、自我转让 409；集成 `ownershipTransferUsesFixedAdminDemotionAndHiddenNonMember` 验证 HTTP 状态、角色、owner 与审计；既有并发转让用例保持通过 | 通过 |
-| P3-15 模块边界 | 引入 `archunit-junit5 1.3.0`；`ModuleBoundaryTest` 两条规则：Controller 不访问 Mapper、跨模块 Mapper 只允许 20 条存量清单；新增依赖会使构建失败 | 2 条规则通过 |
+| P3-15 模块边界 | 引入 `archunit-junit5 1.3.0`；`ModuleBoundaryTest` 两条规则：Controller 不访问 Mapper、跨模块 Mapper 只允许 20 条存量清单（历史阶段）；新增依赖会使构建失败。2026-12-15 后续技术债已把 20 条清零，见 14.7 | 2 条规则通过 |
 | P3-16 XSS/CSP | `renderMarkdown` 统一 marked + DOMPurify；`markdown.spec.ts` 覆盖 script/onerror/iframe/form/javascript: 链接与安全链接；`securityHeaders.spec.ts` 校验 Nginx CSP、X-Content-Type-Options、X-Frame-Options、Referrer-Policy；文档页只保留一个经统一入口的 `v-html` | 通过 |
 
 ### 14.5 P3 H04 回归清单（2026-12-15）
@@ -444,6 +444,15 @@ Pull Request 至少执行：
 |---|---|---|
 | P3-18 k6 阈值与可重复性 | 隔离数据库 `perfdb_h05`、独立 Redis 6380、独立后端 8081 上重跑 5 分钟 20 VU：5,904 请求 / 0 失败 / 5,892 检查全部通过，k6 退出码 0；k6 v2.4.0 rate 阈值序列化误报由 `normalize-summary.mjs` 按 `value` 重算并在 `result.json.normalization` 留下原始标记；旧 `result-legacy-2026-12-14.json` 保留；默认搜索限流预检的 1 次 429 作为限流噪声证据保留 | 通过 |
 | P3-18 E2E 重跑/清理 | 连续两次完整 Playwright 运行均 15/15 通过；每次运行后开发库 `E2E %` 活跃工作区数均为 0；cleanup fixture 使用 try/finally，Playwright 启动配置提高认证限流；唯一测试账号因 MVP 无账号删除接口保留但不复用 | 通过（工作区无活跃残留） |
+
+### 14.7 后续技术债：跨模块 Mapper 依赖清零（2026-12-15）
+
+| 项目 | 自动化/对照证据 | 结果 |
+|---|---|---|
+| 20 条冻结依赖清零 | 7 个模块 API 接口替换旧依赖；`AuthService`、`CommentService`、`DocumentService`、`InvitationService`、`MemberService`、`NotificationService`、`TaskService`、`UserService`、`WorkspaceService`、`WorkspaceAccess`、`JwtSessionValidator`、`RealtimeSessionJanitor`、`StompAuthInterceptor`、`SearchService` 不再导入其他模块 Mapper；测试同步改为 mock API 接口 | 通过 |
+| ArchUnit 边界 | `ModuleBoundaryTest` 删除 20 条例外清单；跨模块 Mapper 依赖、Controller 访问 Mapper 两条规则均为 0 例外 | 通过 |
+| MyBatis 扫描边界 | `@MapperScan` 限定 `annotationClass = Mapper.class`，`MyBatisConfigTest` 锁定配置；集成 Spring 上下文加载验证不再出现模块 API 重复 Bean | 通过 |
+| 后端回归 | `mvn -B clean verify` 240 tests / 0 failures / 0 errors / 0 skipped；`mvn -Pcoverage clean verify` 200 tests，JaCoCo 75.82%（1781/2349） | 通过 |
 
 ## 15. Definition of Done
 

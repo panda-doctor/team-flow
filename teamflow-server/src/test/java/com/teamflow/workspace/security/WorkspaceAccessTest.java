@@ -3,8 +3,8 @@ package com.teamflow.workspace.security;
 import com.teamflow.common.error.BusinessException;
 import com.teamflow.common.error.ErrorCode;
 import com.teamflow.domain.enums.WorkspaceRole;
+import com.teamflow.member.api.MemberModuleApi;
 import com.teamflow.member.entity.WorkspaceMemberEntity;
-import com.teamflow.member.mapper.WorkspaceMemberMapper;
 import com.teamflow.workspace.entity.WorkspaceEntity;
 import com.teamflow.workspace.mapper.WorkspaceMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -28,19 +28,19 @@ class WorkspaceAccessTest {
     @Mock
     private WorkspaceMapper workspaceMapper;
     @Mock
-    private WorkspaceMemberMapper memberMapper;
+    private MemberModuleApi memberApi;
 
     private WorkspaceAccess access;
 
     @BeforeEach
     void setUp() {
-        access = new WorkspaceAccess(workspaceMapper, memberMapper);
+        access = new WorkspaceAccess(workspaceMapper, memberApi);
     }
 
     @Test
     void roleRevocationTakesEffectOnTheNextDatabaseRead() {
         when(workspaceMapper.findActiveById(1L)).thenReturn(Optional.of(workspace()));
-        when(memberMapper.findActive(1L, 2L))
+        when(memberApi.findActive(1L, 2L))
                 .thenReturn(Optional.of(member("MEMBER")), Optional.of(member("VIEWER")));
 
         assertEquals("MEMBER", access.requireAtLeast(1L, 2L, WorkspaceRole.MEMBER).getRole());
@@ -48,18 +48,18 @@ class WorkspaceAccessTest {
                 () -> access.requireAtLeast(1L, 2L, WorkspaceRole.MEMBER));
 
         assertEquals(ErrorCode.FORBIDDEN, ex.errorCode());
-        verify(memberMapper, times(2)).findActive(1L, 2L);
+        verify(memberApi, times(2)).findActive(1L, 2L);
     }
 
     @Test
     void sensitiveWriteLocksWorkspaceBeforeReadingFreshMember() {
         when(workspaceMapper.findActiveForUpdate(1L)).thenReturn(Optional.of(workspace()));
-        when(memberMapper.findActiveForUpdate(1L, 2L)).thenReturn(Optional.of(member("ADMIN")));
+        when(memberApi.findActiveForUpdate(1L, 2L)).thenReturn(Optional.of(member("ADMIN")));
 
         assertEquals("ADMIN", access.requireAtLeastForUpdate(1L, 2L, WorkspaceRole.ADMIN).getRole());
         verify(workspaceMapper).findActiveForUpdate(1L);
-        verify(memberMapper).findActiveForUpdate(1L, 2L);
-        verify(memberMapper, never()).findActive(1L, 2L);
+        verify(memberApi).findActiveForUpdate(1L, 2L);
+        verify(memberApi, never()).findActive(1L, 2L);
     }
 
     @Test
@@ -74,7 +74,7 @@ class WorkspaceAccessTest {
                 () -> access.requireAuditReader(1L, 3L));
 
         assertEquals(ErrorCode.RESOURCE_NOT_FOUND, ex.errorCode());
-        verify(memberMapper, never()).findActive(1L, 3L);
+        verify(memberApi, never()).findActive(1L, 3L);
     }
 
     private static WorkspaceEntity workspace() {

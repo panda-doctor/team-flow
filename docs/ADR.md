@@ -165,3 +165,12 @@
 - 后端保留原始 Markdown 存储；前端统一通过 `renderMarkdown`（marked + DOMPurify）渲染，禁止直接 `v-html` 原始解析结果；消毒测试覆盖脚本、事件处理器、iframe/form 与 `javascript:` 链接。
 - Nginx 增加 CSP、`X-Content-Type-Options`、`X-Frame-Options`；CSP 只允许同源脚本，样式允许内联属性以兼容组件库；连接来源允许同源与 `ws:`/`wss:` scheme，图片来源允许同源、`data:`、`blob:` 和任意 HTTPS，后两项是保留 WebSocket/Markdown 远程图片能力的显式放宽项。
 - 理由：当前唯一富文本渲染点虽已清洗，但缺少回归测试和安全头纵深；统一入口与配置测试让新增渲染点无法默默绕过边界。
+
+## ADR-029 跨模块 Mapper 依赖清零
+
+- 2026-12-15 将 ADR-027 中冻结的 20 条跨模块 Mapper 依赖全部迁移为 7 个模块 API 接口：`UserModuleApi`、`ProjectModuleApi`、`TaskModuleApi`、`MemberModuleApi`、`AuthSessionModuleApi`、`CommentModuleApi`、`DocumentModuleApi`。
+- 每个模块在 `<module>.api` 包暴露 Java 接口，实现类只委托本模块 Mapper；调用方只依赖接口，不依赖实现类，也不再导入其他模块 Mapper。
+- 原冻结依赖包含必要写入（用户创建、邀请接受/成员维护、成员移除后的任务负责人清理、会话撤销），因此模块 API 在只读查询之外保留最小必要写方法；不借此扩展为通用 CRUD 门面。
+- `ModuleBoundaryTest` 移除历史例外清单，任何跨模块 Mapper 依赖都会使构建失败；Controller 仍不得依赖 Mapper。当前跨模块 Mapper 依赖为 0。
+- `MyBatisConfig` 的 `@MapperScan` 限定为只扫描标注 `@Mapper` 的接口，避免模块 API 接口被 MyBatis 误注册为重复 Mapper Bean；`MyBatisConfigTest` 锁定该限制。
+- 理由：以编译期接口替代跨模块 Mapper 与表访问，模块可以独立演进查询实现；ArchUnit 由冻结债务改为禁止新增。

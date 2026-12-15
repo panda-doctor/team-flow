@@ -3,7 +3,7 @@ package com.teamflow.search;
 import com.teamflow.common.error.BusinessException;
 import com.teamflow.common.error.ErrorCode;
 import com.teamflow.common.paging.PageQuery;
-import com.teamflow.document.mapper.DocumentMapper;
+import com.teamflow.document.api.DocumentModuleApi;
 import com.teamflow.workspace.security.WorkspaceAccess;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,7 +27,7 @@ import static org.mockito.Mockito.when;
 class SearchServiceTest {
 
     @Mock
-    private DocumentMapper documentMapper;
+    private DocumentModuleApi documentApi;
     @Mock
     private WorkspaceAccess access;
 
@@ -35,7 +35,7 @@ class SearchServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new SearchService(documentMapper, access);
+        service = new SearchService(documentApi, access);
     }
 
     @Test
@@ -51,15 +51,15 @@ class SearchServiceTest {
 
     @Test
     void escapesLikeWildcardsAndFiltersByWorkspace() {
-        when(documentMapper.countSearch(eq(1L), any())).thenReturn(0L);
-        when(documentMapper.search(eq(1L), any(), eq("50%_off"), eq(20), eq(0L))).thenReturn(List.of());
+        when(documentApi.countSearch(eq(1L), any())).thenReturn(0L);
+        when(documentApi.search(eq(1L), any(), eq("50%_off"), eq(20), eq(0L))).thenReturn(List.of());
 
         service.search(1L, 2L, "50%_off", PageQuery.of(0, 20, null));
 
         ArgumentCaptor<String> pattern = ArgumentCaptor.forClass(String.class);
-        verify(documentMapper).countSearch(eq(1L), pattern.capture());
+        verify(documentApi).countSearch(eq(1L), pattern.capture());
         assertEquals("%50\\%\\_off%", pattern.getValue());
-        verify(documentMapper).search(eq(1L), eq(pattern.getValue()), eq("50%_off"), eq(20), eq(0L));
+        verify(documentApi).search(eq(1L), eq(pattern.getValue()), eq("50%_off"), eq(20), eq(0L));
     }
 
     @Test
@@ -69,6 +69,6 @@ class SearchServiceTest {
 
         assertThrows(BusinessException.class,
                 () -> service.search(1L, 2L, "release", PageQuery.of(0, 20, null)));
-        verify(documentMapper, never()).search(anyLong(), any(), any(), any(Integer.class), anyLong());
+        verify(documentApi, never()).search(anyLong(), any(), any(), any(Integer.class), anyLong());
     }
 }

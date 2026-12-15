@@ -4,9 +4,8 @@ import com.teamflow.common.error.BusinessException;
 import com.teamflow.audit.AuditService;
 import com.teamflow.common.error.ErrorCode;
 import com.teamflow.domain.enums.WorkspaceRole;
+import com.teamflow.member.api.MemberModuleApi;
 import com.teamflow.member.entity.WorkspaceMemberEntity;
-import com.teamflow.member.mapper.MemberRow;
-import com.teamflow.member.mapper.WorkspaceMemberMapper;
 import com.teamflow.realtime.RealtimeSessionRegistry;
 import com.teamflow.workspace.dto.CreateWorkspaceRequest;
 import com.teamflow.workspace.dto.TransferOwnershipRequest;
@@ -41,7 +40,7 @@ class WorkspaceServiceTest {
     @Mock
     private WorkspaceMapper workspaceMapper;
     @Mock
-    private WorkspaceMemberMapper memberMapper;
+    private MemberModuleApi memberApi;
     @Mock
     private WorkspaceAccess access;
     @Mock
@@ -55,7 +54,7 @@ class WorkspaceServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new WorkspaceService(workspaceMapper, memberMapper, access, auditService, memberRoleCache,
+        service = new WorkspaceService(workspaceMapper, memberApi, access, auditService, memberRoleCache,
                 sessionRegistry);
     }
 
@@ -73,7 +72,7 @@ class WorkspaceServiceTest {
         assertEquals(10L, dto.id());
         assertEquals(WorkspaceRole.OWNER.name(), dto.role());
         ArgumentCaptor<WorkspaceMemberEntity> member = ArgumentCaptor.forClass(WorkspaceMemberEntity.class);
-        verify(memberMapper).insert(member.capture());
+        verify(memberApi).insert(member.capture());
         assertEquals(1L, member.getValue().getUserId());
         assertEquals(WorkspaceRole.OWNER.name(), member.getValue().getRole());
     }
@@ -92,9 +91,7 @@ class WorkspaceServiceTest {
     void deleteCascadesSoftDeletesForChildrenAndMembers() {
         when(access.requireAtLeastForUpdate(10L, 1L, WorkspaceRole.OWNER)).thenReturn(member(1L, WorkspaceRole.OWNER));
         when(access.requireWorkspace(10L)).thenReturn(workspace(10L, "Team", 1L));
-        MemberRow row = new MemberRow();
-        row.setUserId(1L);
-        when(memberMapper.findActiveByWorkspace(10L)).thenReturn(List.of(row));
+        when(memberApi.findActiveUserIds(10L)).thenReturn(List.of(1L));
 
         service.delete(10L, 1L);
 
@@ -102,7 +99,7 @@ class WorkspaceServiceTest {
         verify(workspaceMapper).softDeleteTasks(10L);
         verify(workspaceMapper).softDeleteComments(10L);
         verify(workspaceMapper).softDeleteDocuments(10L);
-        verify(memberMapper).softDeleteAllByWorkspace(10L);
+        verify(memberApi).softDeleteAllByWorkspace(10L);
         verify(workspaceMapper).softDelete(10L);
         verify(sessionRegistry).closeUserSessions(1L);
     }
@@ -127,9 +124,9 @@ class WorkspaceServiceTest {
     void transferMovesOwnerAndDemotesPreviousOwner() {
         when(access.requireAtLeastForUpdate(10L, 1L, WorkspaceRole.OWNER)).thenReturn(member(1L, WorkspaceRole.OWNER));
         when(access.requireMemberForUpdate(10L, 2L)).thenReturn(member(2L, WorkspaceRole.MEMBER));
-        when(memberMapper.updateRoleIfCurrent(10L, 1L, WorkspaceRole.OWNER.name(),
+        when(memberApi.updateRoleIfCurrent(10L, 1L, WorkspaceRole.OWNER.name(),
                 WorkspaceRole.ADMIN.name())).thenReturn(1);
-        when(memberMapper.updateRoleIfCurrent(10L, 2L, WorkspaceRole.MEMBER.name(),
+        when(memberApi.updateRoleIfCurrent(10L, 2L, WorkspaceRole.MEMBER.name(),
                 WorkspaceRole.OWNER.name())).thenReturn(1);
         when(workspaceMapper.updateOwnerIfCurrent(10L, 1L, 2L)).thenReturn(1);
         when(access.requireWorkspace(10L)).thenReturn(workspace(10L, "Team", 2L));
@@ -137,10 +134,10 @@ class WorkspaceServiceTest {
         WorkspaceDto dto = service.transferOwnership(10L, 1L, new TransferOwnershipRequest(2L));
 
         verify(workspaceMapper).updateOwnerIfCurrent(10L, 1L, 2L);
-        InOrder order = inOrder(memberMapper);
-        order.verify(memberMapper).updateRoleIfCurrent(10L, 1L, WorkspaceRole.OWNER.name(),
+        InOrder order = inOrder(memberApi);
+        order.verify(memberApi).updateRoleIfCurrent(10L, 1L, WorkspaceRole.OWNER.name(),
                 WorkspaceRole.ADMIN.name());
-        order.verify(memberMapper).updateRoleIfCurrent(10L, 2L, WorkspaceRole.MEMBER.name(),
+        order.verify(memberApi).updateRoleIfCurrent(10L, 2L, WorkspaceRole.MEMBER.name(),
                 WorkspaceRole.OWNER.name());
         assertEquals(WorkspaceRole.ADMIN.name(), dto.role());
     }

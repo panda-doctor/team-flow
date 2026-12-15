@@ -11,10 +11,10 @@ import com.teamflow.document.mapper.DocumentMapper;
 import com.teamflow.domain.enums.WorkspaceRole;
 import com.teamflow.member.entity.WorkspaceMemberEntity;
 import com.teamflow.outbox.OutboxService;
+import com.teamflow.project.api.ProjectModuleApi;
 import com.teamflow.project.entity.ProjectEntity;
-import com.teamflow.project.mapper.ProjectMapper;
+import com.teamflow.task.api.TaskModuleApi;
 import com.teamflow.task.entity.TaskEntity;
-import com.teamflow.task.mapper.TaskMapper;
 import com.teamflow.workspace.security.WorkspaceAccess;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -45,7 +45,7 @@ class DocumentServiceTest {
     @Mock
     private DocumentMapper documentMapper;
     @Mock
-    private TaskMapper taskMapper;
+    private TaskModuleApi taskApi;
     @Mock
     private WorkspaceAccess access;
     @Mock
@@ -53,14 +53,14 @@ class DocumentServiceTest {
     @Mock
     private OutboxService outboxService;
     @Mock
-    private ProjectMapper projectMapper;
+    private ProjectModuleApi projectApi;
 
     private DocumentService service;
 
     @BeforeEach
     void setUp() {
-        service = new DocumentService(documentMapper, taskMapper, access, auditService, outboxService,
-                projectMapper);
+        service = new DocumentService(documentMapper, taskApi, access, auditService, outboxService,
+                projectApi);
     }
 
     @Test
@@ -142,7 +142,7 @@ class DocumentServiceTest {
     @Test
     void linkRequiresExistingTaskAndDocument() {
         when(access.requireAtLeast(1L, 2L, WorkspaceRole.MEMBER)).thenReturn(member(2L, "MEMBER"));
-        when(taskMapper.findActive(1L, 20L)).thenReturn(Optional.empty());
+        when(taskApi.findActive(1L, 20L)).thenReturn(Optional.empty());
 
         BusinessException ex = assertThrows(BusinessException.class, () -> service.link(1L, 20L, 10L, 2L));
 
@@ -153,9 +153,9 @@ class DocumentServiceTest {
     @Test
     void repeatedUnlinkIsIdempotent() {
         when(access.requireAtLeast(1L, 2L, WorkspaceRole.MEMBER)).thenReturn(member(2L, "MEMBER"));
-        when(taskMapper.findActive(1L, 20L)).thenReturn(Optional.of(task(20L, 30L)));
+        when(taskApi.findActive(1L, 20L)).thenReturn(Optional.of(task(20L, 30L)));
         when(documentMapper.findActive(1L, 10L)).thenReturn(Optional.of(document(10L, 2L)));
-        when(projectMapper.findActive(1L, 30L)).thenReturn(Optional.of(project("ACTIVE")));
+        when(projectApi.findActive(1L, 30L)).thenReturn(Optional.of(project("ACTIVE")));
         when(documentMapper.unlinkTaskDocument(1L, 20L, 10L)).thenReturn(0);
 
         service.unlink(1L, 20L, 10L, 2L);
@@ -167,9 +167,9 @@ class DocumentServiceTest {
     @Test
     void linkAndUnlinkAuditOnlyWhenAssociationChanges() {
         when(access.requireAtLeast(1L, 2L, WorkspaceRole.MEMBER)).thenReturn(member(2L, "MEMBER"));
-        when(taskMapper.findActive(1L, 20L)).thenReturn(Optional.of(task(20L, 30L)));
+        when(taskApi.findActive(1L, 20L)).thenReturn(Optional.of(task(20L, 30L)));
         when(documentMapper.findActive(1L, 10L)).thenReturn(Optional.of(document(10L, 2L)));
-        when(projectMapper.findActive(1L, 30L)).thenReturn(Optional.of(project("ACTIVE")));
+        when(projectApi.findActive(1L, 30L)).thenReturn(Optional.of(project("ACTIVE")));
         when(documentMapper.linkTaskDocument(1L, 20L, 10L)).thenReturn(1, 0);
         when(documentMapper.unlinkTaskDocument(1L, 20L, 10L)).thenReturn(1, 0);
 
@@ -191,9 +191,9 @@ class DocumentServiceTest {
     @Test
     void archivedProjectRejectsLinkAndUnlink() {
         when(access.requireAtLeast(1L, 2L, WorkspaceRole.MEMBER)).thenReturn(member(2L, "MEMBER"));
-        when(taskMapper.findActive(1L, 20L)).thenReturn(Optional.of(task(20L, 30L)));
+        when(taskApi.findActive(1L, 20L)).thenReturn(Optional.of(task(20L, 30L)));
         when(documentMapper.findActive(1L, 10L)).thenReturn(Optional.of(document(10L, 2L)));
-        when(projectMapper.findActive(1L, 30L)).thenReturn(Optional.of(project("ARCHIVED")));
+        when(projectApi.findActive(1L, 30L)).thenReturn(Optional.of(project("ARCHIVED")));
 
         BusinessException linkError = assertThrows(BusinessException.class,
                 () -> service.link(1L, 20L, 10L, 2L));

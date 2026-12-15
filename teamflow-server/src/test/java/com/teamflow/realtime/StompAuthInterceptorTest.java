@@ -1,7 +1,7 @@
 package com.teamflow.realtime;
 
+import com.teamflow.member.api.MemberModuleApi;
 import com.teamflow.member.entity.WorkspaceMemberEntity;
-import com.teamflow.member.mapper.WorkspaceMemberMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -36,7 +36,7 @@ class StompAuthInterceptorTest {
     @Mock
     private JwtDecoder jwtDecoder;
     @Mock
-    private WorkspaceMemberMapper memberMapper;
+    private MemberModuleApi memberApi;
     @Mock
     private RealtimeSessionRegistry sessionRegistry;
 
@@ -50,7 +50,7 @@ class StompAuthInterceptorTest {
 
     @BeforeEach
     void setUp() {
-        interceptor = new StompAuthInterceptor(jwtDecoder, memberMapper, sessionRegistry);
+        interceptor = new StompAuthInterceptor(jwtDecoder, memberApi, sessionRegistry);
     }
 
     @Test
@@ -88,7 +88,7 @@ class StompAuthInterceptorTest {
         StompHeaderAccessor accessor = frame(StompCommand.SUBSCRIBE);
         accessor.setDestination("/topic/workspaces/9/tasks");
         accessor.setUser(new JwtAuthenticationToken(jwt));
-        when(memberMapper.findActive(9L, 7L)).thenReturn(Optional.empty());
+        when(memberApi.findActive(9L, 7L)).thenReturn(Optional.empty());
 
         assertThrows(MessageDeliveryException.class, () -> interceptor.preSend(message(accessor), channel));
     }
@@ -98,7 +98,7 @@ class StompAuthInterceptorTest {
         StompHeaderAccessor accessor = frame(StompCommand.SUBSCRIBE);
         accessor.setDestination("/topic/workspaces/9/comments");
         accessor.setUser(new JwtAuthenticationToken(jwt));
-        when(memberMapper.findActive(9L, 7L)).thenReturn(Optional.of(member()));
+        when(memberApi.findActive(9L, 7L)).thenReturn(Optional.of(member()));
 
         interceptor.preSend(message(accessor), channel);
     }

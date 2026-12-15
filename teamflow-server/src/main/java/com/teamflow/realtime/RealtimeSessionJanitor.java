@@ -1,6 +1,6 @@
 package com.teamflow.realtime;
 
-import com.teamflow.auth.mapper.RefreshSessionMapper;
+import com.teamflow.auth.api.AuthSessionModuleApi;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -15,11 +15,11 @@ public class RealtimeSessionJanitor {
     private static final Logger log = LoggerFactory.getLogger(RealtimeSessionJanitor.class);
 
     private final RealtimeSessionRegistry registry;
-    private final RefreshSessionMapper sessionMapper;
+    private final AuthSessionModuleApi sessionApi;
 
-    public RealtimeSessionJanitor(RealtimeSessionRegistry registry, RefreshSessionMapper sessionMapper) {
+    public RealtimeSessionJanitor(RealtimeSessionRegistry registry, AuthSessionModuleApi sessionApi) {
         this.registry = registry;
-        this.sessionMapper = sessionMapper;
+        this.sessionApi = sessionApi;
     }
 
     @Scheduled(fixedDelayString = "${app.realtime.session-check-ms:60000}")
@@ -28,7 +28,7 @@ public class RealtimeSessionJanitor {
         int closed = registry.closeExpired(now);
         try {
             for (RealtimeSessionRegistry.TokenFamilyRef ref : registry.activeTokenFamilies()) {
-                if (!sessionMapper.isAccessSessionActive(ref.userId(), ref.tokenFamily(), now)) {
+                if (!sessionApi.isAccessSessionActive(ref.userId(), ref.tokenFamily(), now)) {
                     closed += registry.closeTokenFamily(ref.tokenFamily());
                 }
             }

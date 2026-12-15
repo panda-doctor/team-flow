@@ -8,12 +8,11 @@ import com.teamflow.invitation.dto.CreateInvitationRequest;
 import com.teamflow.invitation.dto.InvitationCreatedDto;
 import com.teamflow.invitation.entity.InvitationEntity;
 import com.teamflow.invitation.mapper.InvitationMapper;
+import com.teamflow.member.api.MemberModuleApi;
 import com.teamflow.member.entity.WorkspaceMemberEntity;
-import com.teamflow.member.mapper.MemberRow;
-import com.teamflow.member.mapper.WorkspaceMemberMapper;
 import com.teamflow.outbox.OutboxService;
+import com.teamflow.user.api.UserModuleApi;
 import com.teamflow.user.entity.UserEntity;
-import com.teamflow.user.mapper.UserMapper;
 import com.teamflow.workspace.entity.WorkspaceEntity;
 import com.teamflow.workspace.security.WorkspaceAccess;
 import com.teamflow.workspace.cache.MemberRoleCache;
@@ -46,9 +45,9 @@ class InvitationServiceTest {
     @Mock
     private InvitationMapper invitationMapper;
     @Mock
-    private WorkspaceMemberMapper memberMapper;
+    private MemberModuleApi memberApi;
     @Mock
-    private UserMapper userMapper;
+    private UserModuleApi userApi;
     @Mock
     private WorkspaceAccess access;
     @Mock
@@ -62,7 +61,7 @@ class InvitationServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new InvitationService(invitationMapper, memberMapper, userMapper, access, auditService,
+        service = new InvitationService(invitationMapper, memberApi, userApi, access, auditService,
                 memberRoleCache, outboxService);
     }
 
@@ -79,7 +78,7 @@ class InvitationServiceTest {
     @Test
     void rejectsInvitingExistingMember() {
         when(access.requireAtLeast(1L, 100L, WorkspaceRole.ADMIN)).thenReturn(member(100L, WorkspaceRole.ADMIN));
-        when(memberMapper.findActiveByWorkspace(1L)).thenReturn(List.of(memberRow("bob@example.com")));
+        when(memberApi.hasActiveMemberWithEmail(1L, "bob@example.com")).thenReturn(true);
 
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> service.create(1L, 100L, new CreateInvitationRequest("Bob@Example.com", WorkspaceRole.MEMBER)));
@@ -91,7 +90,7 @@ class InvitationServiceTest {
     @Test
     void rejectsDuplicatePendingInvitation() {
         when(access.requireAtLeast(1L, 100L, WorkspaceRole.ADMIN)).thenReturn(member(100L, WorkspaceRole.ADMIN));
-        when(memberMapper.findActiveByWorkspace(1L)).thenReturn(List.of());
+        when(memberApi.hasActiveMemberWithEmail(1L, "bob@example.com")).thenReturn(false);
         when(invitationMapper.countPending(1L, "bob@example.com")).thenReturn(1);
 
         BusinessException ex = assertThrows(BusinessException.class,
@@ -103,7 +102,7 @@ class InvitationServiceTest {
     @Test
     void mapsConcurrentDuplicateInsertTo409() {
         when(access.requireAtLeast(1L, 100L, WorkspaceRole.ADMIN)).thenReturn(member(100L, WorkspaceRole.ADMIN));
-        when(memberMapper.findActiveByWorkspace(1L)).thenReturn(List.of());
+        when(memberApi.hasActiveMemberWithEmail(1L, "bob@example.com")).thenReturn(false);
         when(invitationMapper.countPending(1L, "bob@example.com")).thenReturn(0);
         when(invitationMapper.insert(any())).thenThrow(new DuplicateKeyException("uk_invitation_pending"));
 
@@ -116,7 +115,7 @@ class InvitationServiceTest {
     @Test
     void revokesExpiredInvitationBeforeCreatingReplacement() {
         when(access.requireAtLeast(1L, 100L, WorkspaceRole.ADMIN)).thenReturn(member(100L, WorkspaceRole.ADMIN));
-        when(memberMapper.findActiveByWorkspace(1L)).thenReturn(List.of());
+        when(memberApi.hasActiveMemberWithEmail(1L, "bob@example.com")).thenReturn(false);
         when(invitationMapper.revokeExpired(1L, "bob@example.com")).thenReturn(1);
         when(invitationMapper.countPending(1L, "bob@example.com")).thenReturn(0);
         when(invitationMapper.insert(any())).thenAnswer(invocation -> {
@@ -139,14 +138,14 @@ class InvitationServiceTest {
         InvitationEntity invitation = invitation(Instant.now().plusSeconds(3600));
         when(invitationMapper.findByTokenHash(anyString())).thenReturn(Optional.of(invitation));
         when(access.requireWorkspace(1L)).thenReturn(workspace());
-        when(userMapper.findById(200L)).thenReturn(Optional.of(user(200L, "bob@example.com")));
-        when(memberMapper.findActive(1L, 200L)).thenReturn(Optional.empty());
+        when(userApi.findById(200L)).thenReturn(Optional.of(user(200L, "bob@example.com")));
+        when(memberApi.findActive(1L, 200L)).thenReturn(Optional.empty());
         when(invitationMapper.markAccepted(5L)).thenReturn(1);
 
         var dto = service.accept("raw-token", 200L);
 
         assertEquals(WorkspaceRole.MEMBER.name(), dto.role());
-        verify(memberMapper).upsert(any(WorkspaceMemberEntity.class));
+        verify(memberApi).upsert(any(WorkspaceMemberEntity.class));
         verify(outboxService).append(eq("INVITATION_ACCEPTED"), eq(1L), eq("INVITATION"), eq(5L),
                 eq(200L), eq(List.of(100L)), anyMap());
     }
@@ -166,12 +165,12 @@ class InvitationServiceTest {
         when(invitationMapper.findByTokenHash(anyString()))
                 .thenReturn(Optional.of(invitation(Instant.now().plusSeconds(3600))));
         when(access.requireWorkspace(1L)).thenReturn(workspace());
-        when(userMapper.findById(300L)).thenReturn(Optional.of(user(300L, "dave@example.com")));
+        when(userApi.findById(300L)).thenReturn(Optional.of(user(300L, "dave@example.com")));
 
         BusinessException ex = assertThrows(BusinessException.class, () -> service.accept("raw-token", 300L));
 
         assertEquals(ErrorCode.FORBIDDEN, ex.errorCode());
-        verify(memberMapper, never()).upsert(any());
+        verify(memberApi, never()).upsert(any());
     }
 
     @Test
@@ -220,9 +219,4 @@ class InvitationServiceTest {
         return entity;
     }
 
-    private static MemberRow memberRow(String email) {
-        MemberRow row = new MemberRow();
-        row.setEmail(email);
-        return row;
-    }
 }

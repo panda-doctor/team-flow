@@ -1,6 +1,6 @@
 package com.teamflow.config;
 
-import com.teamflow.auth.mapper.RefreshSessionMapper;
+import com.teamflow.auth.api.AuthSessionModuleApi;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -19,14 +19,14 @@ import static org.mockito.Mockito.when;
 class JwtSessionValidatorTest {
 
     @Mock
-    private RefreshSessionMapper sessionMapper;
+    private AuthSessionModuleApi sessionApi;
 
     @Test
     void acceptsTokenWithActiveSessionFamilyAndActiveUser() {
         UUID family = UUID.randomUUID();
-        when(sessionMapper.isAccessSessionActive(eq(42L), eq(family), any())).thenReturn(true);
+        when(sessionApi.isAccessSessionActive(eq(42L), eq(family), any())).thenReturn(true);
 
-        var result = new JwtSessionValidator(sessionMapper).validate(jwt(family.toString()));
+        var result = new JwtSessionValidator(sessionApi).validate(jwt(family.toString()));
 
         assertFalse(result.hasErrors());
     }
@@ -34,16 +34,16 @@ class JwtSessionValidatorTest {
     @Test
     void rejectsTokenAfterFamilyRevocationOrUserDisable() {
         UUID family = UUID.randomUUID();
-        when(sessionMapper.isAccessSessionActive(eq(42L), eq(family), any())).thenReturn(false);
+        when(sessionApi.isAccessSessionActive(eq(42L), eq(family), any())).thenReturn(false);
 
-        var result = new JwtSessionValidator(sessionMapper).validate(jwt(family.toString()));
+        var result = new JwtSessionValidator(sessionApi).validate(jwt(family.toString()));
 
         assertTrue(result.hasErrors());
     }
 
     @Test
     void rejectsTokenWithoutSessionFamily() {
-        var result = new JwtSessionValidator(sessionMapper)
+        var result = new JwtSessionValidator(sessionApi)
                 .validate(Jwt.withTokenValue("token").header("alg", "HS256").subject("42").build());
 
         assertTrue(result.hasErrors());

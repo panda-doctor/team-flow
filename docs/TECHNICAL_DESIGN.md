@@ -129,9 +129,27 @@ Nginx
 - 单个 Spring Boot 应用承载核心业务模块。
 - 模块之间通过服务接口或明确的应用层事件协作。
 - Controller 不得直接跨模块调用 Mapper。
-- 跨模块只读 Mapper 访问处于冻结状态：`ModuleBoundaryTest` 用显式清单列出审计前的存量依赖，只允许减少，不允许新增。新增跨模块查询必须通过所属模块暴露的查询接口/门面，或在评审中批准共享读模型；Controller 不得访问任何 Mapper。
+- 跨模块 Mapper 依赖已清零：原 20 条存量依赖已迁移为所属模块的 API 接口，`ModuleBoundaryTest` 不再保留例外清单，任何跨模块 Mapper 访问都会使构建失败；Controller 不得访问任何 Mapper。
 - 不在 MVP 引入 Spring Cloud、服务注册中心、RabbitMQ、Kubernetes 或独立搜索集群。
 - 后续如需多实例部署，必须先补充 WebSocket Broker、在线状态和事件分发方案，再扩展实例数。
+
+### 3.1.1 跨模块模块 API
+
+每个业务模块在 `<module>.api` 包暴露 Java 接口，实现类只委托本模块 Mapper；跨模块调用方只依赖接口。
+
+| 模块 | API 接口 | 当前跨模块调用方 |
+|---|---|---|
+| user | `UserModuleApi` | AuthService、InvitationService |
+| project | `ProjectModuleApi` | CommentService、DocumentService、TaskService |
+| task | `TaskModuleApi` | CommentService、DocumentService、MemberService、NotificationService |
+| member | `MemberModuleApi` | InvitationService、NotificationService、StompAuthInterceptor、TaskService、WorkspaceAccess、WorkspaceService |
+| auth | `AuthSessionModuleApi` | JwtSessionValidator、RealtimeSessionJanitor、UserService |
+| comment | `CommentModuleApi` | NotificationService |
+| document | `DocumentModuleApi` | SearchService |
+
+原冻结依赖包含必要写入，因此 `UserModuleApi`、`MemberModuleApi`、`TaskModuleApi`、`AuthSessionModuleApi` 在查询之外保留最小必要写方法（用户创建、成员插入/角色更新、成员移除后的负责人清理、会话锁与撤销）；不得扩展为其他模块的通用 CRUD 入口。
+
+MyBatis 仅扫描显式标注 `@Mapper` 的接口（`MyBatisConfig`），不得把模块 API 接口误注册为 MyBatis Mapper。
 
 ### 3.2 后端分层
 

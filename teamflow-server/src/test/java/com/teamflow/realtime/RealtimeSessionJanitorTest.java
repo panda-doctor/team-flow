@@ -1,6 +1,6 @@
 package com.teamflow.realtime;
 
-import com.teamflow.auth.mapper.RefreshSessionMapper;
+import com.teamflow.auth.api.AuthSessionModuleApi;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -21,7 +21,7 @@ class RealtimeSessionJanitorTest {
     @Mock
     private RealtimeSessionRegistry registry;
     @Mock
-    private RefreshSessionMapper sessionMapper;
+    private AuthSessionModuleApi sessionApi;
 
     @Test
     void closesSocketWhenSessionFamilyOrUserStatusIsInvalid() {
@@ -29,10 +29,10 @@ class RealtimeSessionJanitorTest {
         when(registry.closeExpired(any(Instant.class))).thenReturn(0);
         when(registry.activeTokenFamilies())
                 .thenReturn(Set.of(new RealtimeSessionRegistry.TokenFamilyRef(7L, family)));
-        when(sessionMapper.isAccessSessionActive(eq(7L), eq(family), any(Instant.class))).thenReturn(false);
+        when(sessionApi.isAccessSessionActive(eq(7L), eq(family), any(Instant.class))).thenReturn(false);
         when(registry.closeTokenFamily(family)).thenReturn(1);
 
-        new RealtimeSessionJanitor(registry, sessionMapper).closeExpiredSessions();
+        new RealtimeSessionJanitor(registry, sessionApi).closeExpiredSessions();
 
         verify(registry).closeTokenFamily(family);
     }

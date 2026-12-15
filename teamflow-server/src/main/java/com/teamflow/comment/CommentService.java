@@ -11,10 +11,10 @@ import com.teamflow.common.paging.PageQuery;
 import com.teamflow.domain.enums.WorkspaceRole;
 import com.teamflow.member.entity.WorkspaceMemberEntity;
 import com.teamflow.outbox.OutboxService;
+import com.teamflow.project.api.ProjectModuleApi;
 import com.teamflow.project.entity.ProjectEntity;
-import com.teamflow.project.mapper.ProjectMapper;
+import com.teamflow.task.api.TaskModuleApi;
 import com.teamflow.task.entity.TaskEntity;
-import com.teamflow.task.mapper.TaskMapper;
 import com.teamflow.workspace.security.WorkspaceAccess;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,18 +33,18 @@ import java.util.Map;
 public class CommentService {
 
     private final CommentMapper commentMapper;
-    private final TaskMapper taskMapper;
+    private final TaskModuleApi taskApi;
     private final WorkspaceAccess access;
     private final OutboxService outboxService;
-    private final ProjectMapper projectMapper;
+    private final ProjectModuleApi projectApi;
 
-    public CommentService(CommentMapper commentMapper, TaskMapper taskMapper,
-                          WorkspaceAccess access, OutboxService outboxService, ProjectMapper projectMapper) {
+    public CommentService(CommentMapper commentMapper, TaskModuleApi taskApi,
+                          WorkspaceAccess access, OutboxService outboxService, ProjectModuleApi projectApi) {
         this.commentMapper = commentMapper;
-        this.taskMapper = taskMapper;
+        this.taskApi = taskApi;
         this.access = access;
         this.outboxService = outboxService;
-        this.projectMapper = projectMapper;
+        this.projectApi = projectApi;
     }
 
     public PageResponse<CommentDto> list(Long workspaceId, Long taskId, Long userId, PageQuery page) {
@@ -61,7 +61,7 @@ public class CommentService {
     public CommentDto create(Long workspaceId, Long taskId, Long userId, CreateCommentRequest request) {
         access.requireAtLeast(workspaceId, userId, WorkspaceRole.MEMBER);
         TaskEntity task = requireTask(workspaceId, taskId);
-        ProjectEntity project = projectMapper.findActive(workspaceId, task.getProjectId())
+        ProjectEntity project = projectApi.findActive(workspaceId, task.getProjectId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "项目不存在"));
         if ("ARCHIVED".equals(project.getStatus())) {
             throw new BusinessException(ErrorCode.BUSINESS_CONFLICT, "项目已归档，不能发表评论");
@@ -104,7 +104,7 @@ public class CommentService {
         if (!author && !WorkspaceAccess.isAtLeast(member.getRole(), WorkspaceRole.ADMIN)) {
             throw new BusinessException(ErrorCode.FORBIDDEN, "只有作者或 ADMIN 及以上可以删除评论");
         }
-        ProjectEntity project = projectMapper.findActive(workspaceId, task.getProjectId())
+        ProjectEntity project = projectApi.findActive(workspaceId, task.getProjectId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "项目不存在"));
         if ("ARCHIVED".equals(project.getStatus())) {
             throw new BusinessException(ErrorCode.BUSINESS_CONFLICT, "项目已归档，不能删除评论");
@@ -117,7 +117,7 @@ public class CommentService {
     }
 
     private TaskEntity requireTask(Long workspaceId, Long taskId) {
-        return taskMapper.findActive(workspaceId, taskId)
+        return taskApi.findActive(workspaceId, taskId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "任务不存在"));
     }
 

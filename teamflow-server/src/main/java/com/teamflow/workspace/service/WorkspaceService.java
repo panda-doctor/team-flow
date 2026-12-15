@@ -4,9 +4,8 @@ import com.teamflow.common.error.BusinessException;
 import com.teamflow.audit.AuditService;
 import com.teamflow.common.error.ErrorCode;
 import com.teamflow.domain.enums.WorkspaceRole;
+import com.teamflow.member.api.MemberModuleApi;
 import com.teamflow.member.entity.WorkspaceMemberEntity;
-import com.teamflow.member.mapper.MemberRow;
-import com.teamflow.member.mapper.WorkspaceMemberMapper;
 import com.teamflow.realtime.RealtimeSessionRegistry;
 import com.teamflow.workspace.dto.CreateWorkspaceRequest;
 import com.teamflow.workspace.dto.TransferOwnershipRequest;
@@ -33,17 +32,17 @@ import java.util.Map;
 public class WorkspaceService {
 
     private final WorkspaceMapper workspaceMapper;
-    private final WorkspaceMemberMapper memberMapper;
+    private final MemberModuleApi memberApi;
     private final WorkspaceAccess access;
     private final AuditService auditService;
     private final MemberRoleCache memberRoleCache;
     private final RealtimeSessionRegistry sessionRegistry;
 
-    public WorkspaceService(WorkspaceMapper workspaceMapper, WorkspaceMemberMapper memberMapper,
+    public WorkspaceService(WorkspaceMapper workspaceMapper, MemberModuleApi memberApi,
                             WorkspaceAccess access, AuditService auditService, MemberRoleCache memberRoleCache,
                             RealtimeSessionRegistry sessionRegistry) {
         this.workspaceMapper = workspaceMapper;
-        this.memberMapper = memberMapper;
+        this.memberApi = memberApi;
         this.access = access;
         this.auditService = auditService;
         this.memberRoleCache = memberRoleCache;
@@ -62,7 +61,7 @@ public class WorkspaceService {
         owner.setWorkspaceId(workspace.getId());
         owner.setUserId(userId);
         owner.setRole(WorkspaceRole.OWNER.name());
-        memberMapper.insert(owner);
+        memberApi.insert(owner);
 
         auditService.record(workspace.getId(), userId, "WORKSPACE_CREATED", "WORKSPACE", workspace.getId(),
                 Map.of("name", workspace.getName()));
@@ -97,14 +96,12 @@ public class WorkspaceService {
     public void delete(Long workspaceId, Long userId) {
         access.requireAtLeastForUpdate(workspaceId, userId, WorkspaceRole.OWNER);
         WorkspaceEntity workspace = access.requireWorkspace(workspaceId);
-        List<Long> memberIds = memberMapper.findActiveByWorkspace(workspaceId).stream()
-                .map(MemberRow::getUserId)
-                .toList();
+        List<Long> memberIds = memberApi.findActiveUserIds(workspaceId);
         workspaceMapper.softDeleteProjects(workspaceId);
         workspaceMapper.softDeleteTasks(workspaceId);
         workspaceMapper.softDeleteComments(workspaceId);
         workspaceMapper.softDeleteDocuments(workspaceId);
-        memberMapper.softDeleteAllByWorkspace(workspaceId);
+        memberApi.softDeleteAllByWorkspace(workspaceId);
         workspaceMapper.softDelete(workspaceId);
         auditService.record(workspaceId, userId, "WORKSPACE_DELETED", "WORKSPACE", workspaceId,
                 Map.of("name", workspace.getName()));
@@ -125,11 +122,11 @@ public class WorkspaceService {
         WorkspaceMemberEntity target = access.requireMemberForUpdate(workspaceId, targetUserId);
 
         // 先降原 OWNER 再升级目标成员：uk_workspace_single_owner 要求任一时刻至多一个有效 OWNER
-        if (memberMapper.updateRoleIfCurrent(workspaceId, userId, owner.getRole(),
+        if (memberApi.updateRoleIfCurrent(workspaceId, userId, owner.getRole(),
                 WorkspaceRole.ADMIN.name()) != 1) {
             throw new BusinessException(ErrorCode.BUSINESS_CONFLICT, "成员角色已被变更，请刷新后重试");
         }
-        if (memberMapper.updateRoleIfCurrent(workspaceId, targetUserId, target.getRole(),
+        if (memberApi.updateRoleIfCurrent(workspaceId, targetUserId, target.getRole(),
                 WorkspaceRole.OWNER.name()) != 1) {
             throw new BusinessException(ErrorCode.BUSINESS_CONFLICT, "成员角色已被变更，请刷新后重试");
         }

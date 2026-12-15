@@ -4,9 +4,9 @@ import com.teamflow.common.api.PageResponse;
 import com.teamflow.common.error.BusinessException;
 import com.teamflow.common.error.ErrorCode;
 import com.teamflow.common.paging.PageQuery;
+import com.teamflow.document.api.DocumentModuleApi;
 import com.teamflow.document.dto.DocumentDto;
 import com.teamflow.document.dto.DocumentSummaryDto;
-import com.teamflow.document.mapper.DocumentMapper;
 import com.teamflow.workspace.security.WorkspaceAccess;
 import org.springframework.stereotype.Service;
 
@@ -19,11 +19,11 @@ import java.util.List;
 @Service
 public class SearchService {
 
-    private final DocumentMapper documentMapper;
+    private final DocumentModuleApi documentApi;
     private final WorkspaceAccess access;
 
-    public SearchService(DocumentMapper documentMapper, WorkspaceAccess access) {
-        this.documentMapper = documentMapper;
+    public SearchService(DocumentModuleApi documentApi, WorkspaceAccess access) {
+        this.documentApi = documentApi;
         this.access = access;
     }
 
@@ -34,8 +34,8 @@ public class SearchService {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR, "搜索关键词长度需在 1-100 之间");
         }
         String pattern = "%" + escapeLike(query) + "%";
-        long total = documentMapper.countSearch(workspaceId, pattern);
-        List<DocumentSummaryDto> items = documentMapper.search(workspaceId, pattern, query, page.size(), page.offset())
+        long total = documentApi.countSearch(workspaceId, pattern);
+        List<DocumentSummaryDto> items = documentApi.search(workspaceId, pattern, query, page.size(), page.offset())
                 .stream()
                 .map(DocumentSummaryDto::from)
                 .toList();

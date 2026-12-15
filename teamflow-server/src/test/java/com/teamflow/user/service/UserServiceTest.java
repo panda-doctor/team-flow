@@ -1,7 +1,7 @@
 package com.teamflow.user.service;
 
+import com.teamflow.auth.api.AuthSessionModuleApi;
 import com.teamflow.auth.entity.RefreshSessionEntity;
-import com.teamflow.auth.mapper.RefreshSessionMapper;
 import com.teamflow.auth.service.SessionRevocationService;
 import com.teamflow.common.error.BusinessException;
 import com.teamflow.common.error.ErrorCode;
@@ -32,7 +32,7 @@ class UserServiceTest {
     @Mock
     private UserMapper userMapper;
     @Mock
-    private RefreshSessionMapper sessionMapper;
+    private AuthSessionModuleApi sessionApi;
     @Mock
     private SessionRevocationService sessionRevocationService;
 
@@ -40,7 +40,7 @@ class UserServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new UserService(userMapper, sessionMapper, sessionRevocationService);
+        service = new UserService(userMapper, sessionApi, sessionRevocationService);
     }
 
     @Test
@@ -60,7 +60,7 @@ class UserServiceTest {
     @Test
     void activeSessionsMapRefreshedFamilies() {
         RefreshSessionEntity session = session();
-        when(sessionMapper.findActiveByUser(eq(1L), any(Instant.class))).thenReturn(List.of(session));
+        when(sessionApi.findActiveByUser(eq(1L), any(Instant.class))).thenReturn(List.of(session));
 
         var sessions = service.activeSessions(1L);
 
@@ -71,19 +71,19 @@ class UserServiceTest {
     @Test
     void revokeSessionLocksAndRevokesWholeFamily() {
         RefreshSessionEntity session = session();
-        when(sessionMapper.findActiveByIdAndUser(eq(9L), eq(1L), any(Instant.class)))
+        when(sessionApi.findActiveByIdAndUser(eq(9L), eq(1L), any(Instant.class)))
                 .thenReturn(Optional.of(session));
 
         service.revokeSession(1L, 9L);
 
-        verify(sessionMapper).lockFamily(session.getTokenFamily());
-        verify(sessionMapper).revokeFamily(session.getTokenFamily());
+        verify(sessionApi).lockFamily(session.getTokenFamily());
+        verify(sessionApi).revokeFamily(session.getTokenFamily());
         verify(sessionRevocationService).closeFamilyAfterCommit(session.getTokenFamily());
     }
 
     @Test
     void revokeMissingSessionReturns404() {
-        when(sessionMapper.findActiveByIdAndUser(eq(9L), eq(1L), any(Instant.class)))
+        when(sessionApi.findActiveByIdAndUser(eq(9L), eq(1L), any(Instant.class)))
                 .thenReturn(Optional.empty());
 
         BusinessException ex = assertThrows(BusinessException.class, () -> service.revokeSession(1L, 9L));

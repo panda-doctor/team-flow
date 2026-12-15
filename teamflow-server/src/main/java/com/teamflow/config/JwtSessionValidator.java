@@ -1,6 +1,6 @@
 package com.teamflow.config;
 
-import com.teamflow.auth.mapper.RefreshSessionMapper;
+import com.teamflow.auth.api.AuthSessionModuleApi;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
@@ -17,10 +17,10 @@ public class JwtSessionValidator implements OAuth2TokenValidator<Jwt> {
     private static final OAuth2Error INVALID_SESSION = new OAuth2Error(
             "invalid_token", "会话已失效或账号不可用", null);
 
-    private final RefreshSessionMapper sessionMapper;
+    private final AuthSessionModuleApi sessionApi;
 
-    public JwtSessionValidator(RefreshSessionMapper sessionMapper) {
-        this.sessionMapper = sessionMapper;
+    public JwtSessionValidator(AuthSessionModuleApi sessionApi) {
+        this.sessionApi = sessionApi;
     }
 
     @Override
@@ -32,7 +32,7 @@ public class JwtSessionValidator implements OAuth2TokenValidator<Jwt> {
                 return OAuth2TokenValidatorResult.failure(INVALID_SESSION);
             }
             Long userId = Long.valueOf(subject);
-            if (!sessionMapper.isAccessSessionActive(userId, UUID.fromString(family), Instant.now())) {
+            if (!sessionApi.isAccessSessionActive(userId, UUID.fromString(family), Instant.now())) {
                 return OAuth2TokenValidatorResult.failure(INVALID_SESSION);
             }
             return OAuth2TokenValidatorResult.success();

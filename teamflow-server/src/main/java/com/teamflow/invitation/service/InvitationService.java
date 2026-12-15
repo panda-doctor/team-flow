@@ -10,11 +10,11 @@ import com.teamflow.invitation.dto.InvitationCreatedDto;
 import com.teamflow.invitation.dto.InvitationDto;
 import com.teamflow.invitation.entity.InvitationEntity;
 import com.teamflow.invitation.mapper.InvitationMapper;
+import com.teamflow.member.api.MemberModuleApi;
 import com.teamflow.member.entity.WorkspaceMemberEntity;
-import com.teamflow.member.mapper.WorkspaceMemberMapper;
 import com.teamflow.outbox.OutboxService;
+import com.teamflow.user.api.UserModuleApi;
 import com.teamflow.user.entity.UserEntity;
-import com.teamflow.user.mapper.UserMapper;
 import com.teamflow.workspace.dto.WorkspaceDto;
 import com.teamflow.workspace.entity.WorkspaceEntity;
 import com.teamflow.workspace.security.WorkspaceAccess;
@@ -41,19 +41,19 @@ public class InvitationService {
     private static final Duration TTL = Duration.ofDays(7);
 
     private final InvitationMapper invitationMapper;
-    private final WorkspaceMemberMapper memberMapper;
-    private final UserMapper userMapper;
+    private final MemberModuleApi memberApi;
+    private final UserModuleApi userApi;
     private final WorkspaceAccess access;
     private final AuditService auditService;
     private final MemberRoleCache memberRoleCache;
     private final OutboxService outboxService;
 
-    public InvitationService(InvitationMapper invitationMapper, WorkspaceMemberMapper memberMapper,
-                             UserMapper userMapper, WorkspaceAccess access, AuditService auditService,
+    public InvitationService(InvitationMapper invitationMapper, MemberModuleApi memberApi,
+                             UserModuleApi userApi, WorkspaceAccess access, AuditService auditService,
                              MemberRoleCache memberRoleCache, OutboxService outboxService) {
         this.invitationMapper = invitationMapper;
-        this.memberMapper = memberMapper;
-        this.userMapper = userMapper;
+        this.memberApi = memberApi;
+        this.userApi = userApi;
         this.access = access;
         this.auditService = auditService;
         this.memberRoleCache = memberRoleCache;
@@ -68,8 +68,7 @@ public class InvitationService {
         }
 
         String email = request.email().trim().toLowerCase(Locale.ROOT);
-        boolean alreadyMember = memberMapper.findActiveByWorkspace(workspaceId).stream()
-                .anyMatch(row -> row.getEmail().equalsIgnoreCase(email));
+        boolean alreadyMember = memberApi.hasActiveMemberWithEmail(workspaceId, email);
         if (alreadyMember) {
             throw new BusinessException(ErrorCode.BUSINESS_CONFLICT, "该用户已是工作区成员");
         }
@@ -136,12 +135,12 @@ public class InvitationService {
         }
 
         WorkspaceEntity workspace = access.requireWorkspace(invitation.getWorkspaceId());
-        UserEntity user = userMapper.findById(userId)
+        UserEntity user = userApi.findById(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHENTICATED, "用户不存在"));
         if (!invitation.getEmail().equalsIgnoreCase(user.getEmail())) {
             throw new BusinessException(ErrorCode.FORBIDDEN, "邀请邮箱与当前账号不一致");
         }
-        if (memberMapper.findActive(workspace.getId(), userId).isPresent()) {
+        if (memberApi.findActive(workspace.getId(), userId).isPresent()) {
             throw new BusinessException(ErrorCode.BUSINESS_CONFLICT, "已是该工作区成员");
         }
         if (invitationMapper.markAccepted(invitation.getId()) == 0) {
@@ -152,7 +151,7 @@ public class InvitationService {
         member.setWorkspaceId(workspace.getId());
         member.setUserId(userId);
         member.setRole(invitation.getRole());
-        memberMapper.upsert(member);
+        memberApi.upsert(member);
         memberRoleCache.evictAfterCommit(workspace.getId(), userId);
         auditService.record(workspace.getId(), userId, "INVITATION_ACCEPTED", "INVITATION",
                 invitation.getId(), java.util.Map.of("role", invitation.getRole()));

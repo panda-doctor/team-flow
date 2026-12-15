@@ -12,12 +12,12 @@ import com.teamflow.document.dto.UpdateDocumentRequest;
 import com.teamflow.document.entity.DocumentEntity;
 import com.teamflow.document.mapper.DocumentMapper;
 import com.teamflow.domain.enums.WorkspaceRole;
+import com.teamflow.project.api.ProjectModuleApi;
 import com.teamflow.project.entity.ProjectEntity;
-import com.teamflow.project.mapper.ProjectMapper;
 import com.teamflow.member.entity.WorkspaceMemberEntity;
 import com.teamflow.outbox.OutboxService;
+import com.teamflow.task.api.TaskModuleApi;
 import com.teamflow.task.entity.TaskEntity;
-import com.teamflow.task.mapper.TaskMapper;
 import com.teamflow.workspace.security.WorkspaceAccess;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,20 +34,20 @@ import java.util.Map;
 public class DocumentService {
 
     private final DocumentMapper documentMapper;
-    private final TaskMapper taskMapper;
+    private final TaskModuleApi taskApi;
     private final WorkspaceAccess access;
     private final AuditService auditService;
     private final OutboxService outboxService;
-    private final ProjectMapper projectMapper;
+    private final ProjectModuleApi projectApi;
 
-    public DocumentService(DocumentMapper documentMapper, TaskMapper taskMapper, WorkspaceAccess access,
-                           AuditService auditService, OutboxService outboxService, ProjectMapper projectMapper) {
+    public DocumentService(DocumentMapper documentMapper, TaskModuleApi taskApi, WorkspaceAccess access,
+                           AuditService auditService, OutboxService outboxService, ProjectModuleApi projectApi) {
         this.documentMapper = documentMapper;
-        this.taskMapper = taskMapper;
+        this.taskApi = taskApi;
         this.access = access;
         this.auditService = auditService;
         this.outboxService = outboxService;
-        this.projectMapper = projectMapper;
+        this.projectApi = projectApi;
     }
 
     public PageResponse<DocumentSummaryDto> list(Long workspaceId, Long userId, PageQuery page) {
@@ -169,12 +169,12 @@ public class DocumentService {
     }
 
     private TaskEntity requireTask(Long workspaceId, Long taskId) {
-        return taskMapper.findActive(workspaceId, taskId)
+        return taskApi.findActive(workspaceId, taskId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "任务不存在"));
     }
 
     private void requireActiveProjectForTask(Long workspaceId, TaskEntity task) {
-        ProjectEntity project = projectMapper.findActive(workspaceId, task.getProjectId())
+        ProjectEntity project = projectApi.findActive(workspaceId, task.getProjectId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "项目不存在"));
         if ("ARCHIVED".equals(project.getStatus())) {
             throw new BusinessException(ErrorCode.BUSINESS_CONFLICT, "项目已归档，不能修改任务文档关联");
